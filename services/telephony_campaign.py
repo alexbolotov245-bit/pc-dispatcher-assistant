@@ -1,0 +1,145 @@
+"""Durable, sequential PSTN dispatch. State is owned by the orchestrator."""
+import hashlib
+import json
+import secrets
+import time
+from services import campaign as c
+from services.dialogue_client import classify_for_worker, outcome
+
+
+def prepare(s, message, ids, phrase):
+    if not message.strip() or not ids or len(ids) != len(set(ids)):
+        raise ValueError("Нужны сообщение и получатели")
+    chosen = [w.copy() for w in s["workers"] if w["id"] in ids]
+    if len(chosen) != len(ids):
+        raise ValueError("Получатель не найден")
+    if any(x["status"] == "running" for x in s["campaigns"]):
+        raise ValueError("Сначала завершите текущий обзвон")
+    snapshot = {"message": message, "phrase": phrase, "workers": chosen}
+    review_id = secrets.token_urlsafe(24)
+    s["real_review"] = {"id": review_id, "expires": time.time() + 600, "snapshot": snapshot}
+    return review_id
+
+
+def confirm(s, review_id, key):
+    review = s.pop("real_review", None)
+    if not review or review["id"] != review_id or review["expires"] < time.time():
+        raise ValueError("Просмотр получателей устарел. Проверьте список снова")
+    snap = review["snapshot"]
+    current = {w["id"]: w for w in s["workers"]}
+    if any(current.get(w["id"]) != w for w in snap["workers"]):
+        raise ValueError("Список получателей изменился. Проверьте его снова")
+    if not key or len(key) > 128:
+        raise ValueError("Требуется Idempotency-Key")
+    if any(x["status"] == "running" for x in s["campaigns"]):
+        raise ValueError("Кампания уже запущена")
+    session = c.ensure_session(s, snap["message"])
+    camp = {"id": c.uid(), "message": snap["message"], "phrase": snap["phrase"],
+            "created": time.time(), "status": "running", "mode": "phone", "calls": [],
+            "session_id": session["id"], "current_index": 0, "seen_events": {}}
+    for worker in snap["workers"]:
+        camp["calls"].append({"worker": worker, "events": [], "stage": "Ожидание звонка", "color": "gray",
+                              "result": None, "dispatch": "pending", "correlation_id": c.uid()})
+    s["campaigns"].insert(0, camp)
+    session["campaign_ids"].append(camp["id"])
+    return camp["id"]
+
+
+def claim(s):
+    for camp in s["campaigns"]:
+        if camp.get("mode") != "phone" or camp["status"] != "running":
+            continue
+        call = camp["calls"][camp["current_index"]]
+        if call["dispatch"] != "pending":
+            return None
+        # Commit before contacting the provider. An ambiguous failure is never retried.
+        call["dispatch"] = "sending"
+        call["stage"] = "Передача вызова провайдеру"
+        c.voice_log(call, "Передача вызова провайдеру")
+        return {"campaign_id": camp["id"], "correlation_id": call["correlation_id"], "phone": call["worker"]["phone"]}
+    return None
+
+
+def dispatch_result(s, correlation_id, provider_id=None, error=None):
+    found = locate(s, correlation_id)
+    if not found:
+        return
+    camp, call = found
+    if call["dispatch"] != "sending" or call.get("result"):
+        return
+    if error:
+        call.update(dispatch="uncertain", stage="Статус отправки неизвестен", reason="provider_dispatch_uncertain", color="yellow")
+        c.voice_log(call, "Статус отправки неизвестен")
+    else:
+        call.update(dispatch="submitted", provider_id=str(provider_id), stage="Набор номера", color="active")
+        c.voice_log(call, "Набор номера")
+
+
+def locate(s, correlation_id):
+    for camp in s["campaigns"]:
+        if camp.get("mode") != "phone":
+            continue
+        for call in camp["calls"]:
+            if call.get("correlation_id") == correlation_id:
+                return camp, call
+    return None
+
+
+def bootstrap(s, correlation_id):
+    found = locate(s, correlation_id)
+    if not found:
+        raise ValueError("Вызов не найден")
+    camp, call = found
+    if camp["status"] != "running" or call.get("dispatch") not in ("sending", "submitted", "uncertain"):
+        raise ValueError("Вызов неактивен")
+    return {"message": camp["message"], "phrase": camp["phrase"], "name": call["worker"]["name"], "phone": call["worker"]["phone"]}
+
+
+def event(s, body):
+    eid = body.get("event_id")
+    correlation_id = body.get("correlation_id")
+    kind = body.get("type")
+    if not isinstance(eid, str) or len(eid) > 128 or not isinstance(correlation_id, str) or kind not in ("connected", "assistant", "worker", "ended"):
+        raise ValueError("Некорректное событие")
+    found = locate(s, correlation_id)
+    if not found:
+        raise ValueError("Вызов не найден")
+    camp, call = found
+    digest = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    seen = camp.setdefault("seen_events", {})
+    if eid in seen:
+        if seen[eid] != digest:
+            raise ValueError("Конфликт события")
+        return False
+    if camp["status"] != "running" or call is not camp["calls"][camp["current_index"]]:
+        raise ValueError("Вызов уже завершён")
+    text = body.get("text", "")
+    if kind in ("assistant", "worker") and (not isinstance(text, str) or not text.strip() or len(text) > 2000):
+        raise ValueError("Некорректная реплика")
+    if kind in ("assistant", "worker") and not call.get("connected"):
+        raise ValueError("Нет соединения")
+    seen[eid] = digest
+    if kind == "connected":
+        call["connected"] = True
+        c.voice_log(call, "Соединение")
+    elif kind == "assistant":
+        c.voice_log(call, "Реплика диспетчера", "Диспетчер", text)
+    elif kind == "worker":
+        label = classify_for_worker(text, call["worker"]["name"], camp["phrase"])
+        c.voice_log(call, "Получен ответ", "Работник", text, label)
+        if label in ("yes", "no") and not call.get("result"):
+            call["color"], call["result"] = outcome(label)
+            call["reason"] = c.REASONS[label]
+    else:
+        if not call.get("result"):
+            if call.get("connected"):
+                call.update(color="yellow", result="unconfirmed", reason=body.get("reason", "disconnected_after_connection"))
+            else:
+                call.update(color="red", result="not_connected", reason=body.get("reason", "connection_failed"))
+        c.voice_log(call, "Завершено")
+        camp["current_index"] += 1
+        if camp.get("stop_after_current"):
+            camp["status"] = "stopped"
+        elif camp["current_index"] >= len(camp["calls"]):
+            camp["status"] = "completed"
+    return True

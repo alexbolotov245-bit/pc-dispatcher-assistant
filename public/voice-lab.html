@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>Голос с перебиванием</title>
+ <link rel="stylesheet" href="/ui.css">
+</head>
+<body>
+<header><div class="brand"><div class="logo">ПЧ</div><div><small>ГОЛОСОВОЙ СТЕНД</small><h1>Голос с перебиванием</h1></div></div></header>
+<main>
+ <section class="messagePanel">
+  <h2>Проверка живого диалога</h2>
+  <p>Начните разговор. Помощник сообщит об инструктаже и попросит фамилию с подтверждением либо явный отказ. Пока он говорит, задайте короткий вопрос. Он должен остановить старую реплику, ответить по теме и вернуться к подтверждению.</p>
+  <p id="labModel" class="muted"></p>
+  <label>Голос <select id="labVoice"><option value="cedar">Cedar</option><option value="marin">Marin</option><option value="sage">Sage</option><option value="shimmer">Shimmer</option><option value="coral">Coral</option></select></label>
+  <p class="muted">Выберите голос перед началом разговора. Чтобы сменить его, завершите сессию и начните новую.</p>
+  <label class="recordOption"><input type="checkbox" id="consent"> Разрешаю передать звук микрофона в OpenAI для этого теста. Возможна оплата API.</label>
+  <div class="actions"><button id="labStart" class="primary" disabled>Начать разговор</button><button id="labStop" disabled>Завершить</button><a href="/">К диспетчеру</a></div>
+  <p id="labStatus" role="status" aria-live="polite">Проверка настроек…</p>
+  <audio id="labAudio" autoplay controls></audio>
+ </section>
+ <section>
+  <h3>События разговора</h3>
+  <p class="muted">События и расшифровка видны только на этой странице. Аудиозапись не сохраняется.</p>
+  <ol id="labEvents" aria-live="polite"></ol>
+ </section>
+</main>
+<script src="/voice-lab.js"></script>
+</body>
+</html>

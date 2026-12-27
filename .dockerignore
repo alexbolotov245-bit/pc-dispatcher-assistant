@@ -1,0 +1,7 @@
+.git
+.env*
+.vercel
+*.db*
+__pycache__
+.venv
+

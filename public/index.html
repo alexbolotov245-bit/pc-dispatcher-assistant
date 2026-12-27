@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Помощник диспетчера ПЧ</title><link rel="stylesheet" href="/ui.css"></head>
+<body><header><div class="brand"><div class="logo">ПЧ</div><div><small>ДИСПЕТЧЕРСКАЯ СИСТЕМА</small><h1>Помощник диспетчера</h1></div></div><span class="mode">● Симуляция без телефонных звонков</span></header>
+<main inert><div class="intro"><svg class="introRail" viewBox="0 0 700 220" preserveAspectRatio="none" aria-hidden="true"><path d="M400 220 Q485 95 495 0M600 220 Q535 88 510 0"/><path class="soft" d="M500 220 Q505 115 490 0M670 220 Q570 100 520 0M300 220 Q440 105 495 0M80 220 Q380 85 490 0"/><path class="soft" d="M350 178H625M390 140H590M430 105H560"/></svg><div><div class="eyebrow">ПЧ · МАРШРУТ УВЕДОМЛЕНИЯ</div><h2>Обзвон работников</h2></div><div class="actions"><button id="closeSession" class="primary">Закончить текущий обзвон, создать новый</button><button id="history">История обзвонов</button></div></div>
+<div id="error" role="alert"></div>
+<section class="messagePanel"><h3>Сообщение диспетчера</h3><p>Текст будет озвучен каждому выбранному работнику</p>
+<textarea id="message" maxlength="4000" placeholder="Введите сообщение для работников"></textarea>
+<div class="confirmation">Для подтверждения назовите свою фамилию и скажите <input id="phrase" aria-label="Фраза подтверждения" maxlength="80" value="Да, я буду"><span class="muted">Фраза подбирается по тексту сообщения. Её можно изменить.</span></div>
+<div class="actions"><label>Попыток дозвона <input id="dialAttempts" type="number" min="1" max="10" value="3" style="width:64px"></label><button class="primary" id="start">☎ Обзвонить отмеченных</button><button id="smartRetry" title="Продолжить остановленный обзвон или позвонить тем, кто ещё не подтвердил">Продолжить дозвон</button><button id="repeat">Повторить выбранным</button><button id="stop">Остановить обзвон</button><button id="cancelCall" hidden>Отменить вызов</button></div>
+<label class="recordOption" id="phoneOption" hidden><input type="checkbox" id="phoneMode"> Телефонный обзвон через Voximplant. Перед запуском покажем полный список номеров для подтверждения.</label>
+<div id="audioStatus" class="muted" role="status"></div>
+<label class="recordOption" id="realtimeOption" hidden><input type="checkbox" id="realtimeConsent" checked> Голос Cedar с перебиванием. Звук микрофона и текст сообщения передаются OpenAI.</label>
+<label class="recordOption"><input type="checkbox" id="recordClip"> Сохранить аудиофрагменты ответов в этом браузере</label>
+<div class="hint" id="voiceHint">Симуляция разговора через микрофон. Реальные телефонные звонки не выполняются. Аудиозапись включается отдельно.</div></section>
+<div class="routeStrip" aria-label="Этапы обзвона"><span><i>1</i> Получатели</span><b></b><span><i>2</i> Соединение и диалог</span><b></b><span><i>3</i> Подтверждение</span></div>
+<section id="missedReport" hidden><h3>Не удалось дозвониться</h3><div id="missedList"></div></section>
+<section class="board"><div class="boardHead"><span>01 · Получатели</span><span>02 · Ход обзвона</span><span>03 · Результаты</span></div>
+<div id="boardRows"></div>
+<form id="add" class="addRow"><input id="name" placeholder="Фамилия" required maxlength="80"><input id="phone" placeholder="+7 900 000 00 00" type="tel" required><button>+ Добавить</button></form>
+</section>
+<section id="voiceControls" hidden><h3>Текущий голосовой диалог</h3><div id="stage"></div><div id="transcript"></div><audio id="dispatcherAudio" autoplay controls hidden></audio>
+<div class="actions"><button id="interrupt">Перебить и ответить</button><button id="listenAgain">Включить микрофон</button><button id="endVoice">Завершить обзвон</button></div>
+<form id="textReply"><input id="reply" placeholder="Буквальный ответ, если микрофон недоступен"><button>Отправить ответ</button></form></section>
+<section id="historyPanel" hidden><h3>История обзвонов</h3><div id="historyList"></div><button id="clear">Удалить историю</button></section>
+<form id="login" hidden><h3>Вход оператора</h3><input id="password" type="password" placeholder="Пароль" required><button>Войти</button></form>
+<footer>ПЧ · Симуляция голосового обзвона · Телефонные звонки не выполняются</footer></main>
+<script src="/demo.js"></script><script src="/ui.js"></script><script src="/voice.js"></script><script src="/realtime-dispatch.js"></script><script src="/local-speech.js"></script></body></html>

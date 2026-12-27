@@ -1,0 +1,84 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    ports: ["127.0.0.1:18090:8000"]
+    environment:
+      ORCHESTRATOR_URL: http://orchestrator:8000
+      ORCHESTRATOR_TOKEN: ${ORCHESTRATOR_TOKEN:-local-compose-development-token}
+      SPEECH_URL: http://speech:8003
+      VOICE_LAB_ENABLED: "1"
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      REALTIME_MODEL: ${REALTIME_MODEL:-gpt-realtime-2.1}
+      ENABLE_REAL_CALLS: ${ENABLE_REAL_CALLS:-0}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+  orchestrator:
+    build:
+      context: .
+      dockerfile: docker/orchestrator.Dockerfile
+    command: ["uvicorn","services.orchestrator_api:app","--host","0.0.0.0","--port","8000"]
+    environment:
+      SQLITE_PATH: /data/dispatcher.db
+      ORCHESTRATOR_TOKEN: ${ORCHESTRATOR_TOKEN:-local-compose-development-token}
+      DIALOGUE_URL: http://dialogue:8001
+      ENABLE_REAL_CALLS: ${ENABLE_REAL_CALLS:-0}
+      VOX_API_KEY: ${VOX_API_KEY:-}
+      VOX_ACCOUNT_ID: ${VOX_ACCOUNT_ID:-}
+      VOX_RULE_ID: ${VOX_RULE_ID:-}
+      VOX_CREDENTIALS_FILE: ${VOX_CREDENTIALS_FILE:-}
+      GATEWAY_PUBLIC_URL: ${GATEWAY_PUBLIC_URL:-}
+      GATEWAY_SECRET: ${GATEWAY_SECRET:-}
+    volumes: ["dispatcher-data:/data"]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+  worker:
+    build:
+      context: .
+      dockerfile: docker/orchestrator.Dockerfile
+    command: ["python","-m","services.worker"]
+    environment:
+      SQLITE_PATH: /data/dispatcher.db
+      DIALOGUE_URL: http://dialogue:8001
+      ENABLE_REAL_CALLS: ${ENABLE_REAL_CALLS:-0}
+      VOX_API_KEY: ${VOX_API_KEY:-}
+      VOX_ACCOUNT_ID: ${VOX_ACCOUNT_ID:-}
+      VOX_RULE_ID: ${VOX_RULE_ID:-}
+      VOX_CREDENTIALS_FILE: ${VOX_CREDENTIALS_FILE:-}
+    volumes: ["dispatcher-data:/data"]
+  gateway:
+    build:
+      context: .
+      dockerfile: docker/orchestrator.Dockerfile
+    command: ["uvicorn","services.gateway_events:app","--host","0.0.0.0","--port","8002"]
+    ports: ["127.0.0.1:18092:8002"]
+    environment:
+      ORCHESTRATOR_URL: http://orchestrator:8000
+      ORCHESTRATOR_TOKEN: ${ORCHESTRATOR_TOKEN:-local-compose-development-token}
+      GATEWAY_SECRET: ${GATEWAY_SECRET:-}
+  speech:
+    build:
+      context: .
+      dockerfile: Dockerfile.speech
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8003/readyz')"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 45s
+  dialogue:
+    build:
+      context: .
+      dockerfile: docker/dialogue.Dockerfile
+    command: ["uvicorn","services.dialogue_api:app","--host","0.0.0.0","--port","8001"]
+    ports: ["127.0.0.1:18091:8001"]
+volumes:
+  dispatcher-data:
+
+
+
+

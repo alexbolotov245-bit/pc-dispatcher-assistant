@@ -1,0 +1,96 @@
+// Bind this scenario to the VOX_RULE_ID routing rule. No audio recording.
+// Secrets in Voximplant: OPENAI_API_KEY, DISPATCHER_GATEWAY_URL,
+// DISPATCHER_GATEWAY_SECRET, DISPATCHER_CALLER_ID.
+require(Modules.OpenAI);
+// Net and Crypto are built-in VoxEngine namespaces, not optional modules.
+
+const correlationId = VoxEngine.customData();
+const gateway = VoxEngine.getSecretValue("DISPATCHER_GATEWAY_URL").replace(/\/$/, "");
+const signingKey = VoxEngine.getSecretValue("DISPATCHER_GATEWAY_SECRET");
+const callerId = VoxEngine.getSecretValue("DISPATCHER_CALLER_ID");
+const modelKey = VoxEngine.getSecretValue("OPENAI_API_KEY");
+let pendingEvents = Promise.resolve();
+
+async function post(path, value) {
+  const body = JSON.stringify(value);
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = Crypto.hmac_sha256(signingKey, timestamp + "." + body);
+  const response = await Net.httpRequestAsync(gateway + path, {
+    method: "POST", postData: body, timeout: 10,
+    headers: {"Content-Type": "application/json", "X-Event-Time": timestamp, "X-Event-Signature": signature}
+  });
+  if (response.code < 200 || response.code >= 300) throw Error("Gateway HTTP " + response.code);
+  return JSON.parse(response.text);
+}
+
+function emit(type, extra = {}) {
+  const event = {event_id: uuidgen(), correlation_id: correlationId, type, ...extra};
+  pendingEvents = pendingEvents.catch(() => {}).then(() => post("/api/v1/events", event));
+  return pendingEvents;
+}
+
+function payload(event) { return event?.data || event || {}; }
+
+VoxEngine.addEventListener(AppEvents.Started, async () => {
+  let call, client, connected = false, ended = false, timer;
+  async function finish(reason) {
+    if (ended) return;
+    ended = true;
+    if (timer) clearTimeout(timer);
+    try { await emit("ended", {reason}); } catch (error) { Logger.write("Final event delivery failed: " + error); }
+    try { client?.close(); } catch (_) {}
+    VoxEngine.terminate();
+  }
+  try {
+    if (!/^[a-f0-9-]{36}$/.test(correlationId)) throw Error("Bad correlation ID");
+    const snapshot = await post("/api/v1/bootstrap", {correlation_id: correlationId});
+    if (!/^\+[1-9]\d{9,14}$/.test(snapshot.phone)) throw Error("Bad destination");
+    if (callerId !== "default" && !/^\+[1-9]\d{9,14}$/.test(callerId)) throw Error("Bad caller ID");
+    call = VoxEngine.callPSTN(snapshot.phone, callerId);
+    call.addEventListener(CallEvents.Failed, event => {
+      const code = Number(event?.code);
+      const reason = Number.isInteger(code) && code >= 100 && code <= 699
+        ? "provider_failed_" + code : "connection_failed";
+      finish(reason);
+    });
+    call.addEventListener(CallEvents.Disconnected, () => finish(connected ? "disconnected_after_connection" : "connection_failed"));
+    call.addEventListener(CallEvents.Connected, async () => {
+      connected = true;
+      try {
+        await emit("connected");
+        timer = setTimeout(() => { call.hangup(); finish("call_timeout"); }, 120000);
+        client = await OpenAI.createRealtimeAPIClient({
+          apiKey: modelKey, model: "gpt-realtime-2.1",
+          onWebSocketClose: () => { call.hangup(); finish("model_disconnected"); }
+        });
+        const instructions = "Ты ИИ-помощник диспетчера. Говори по-русски коротко и вежливо. " +
+          "Сообщение: " + snapshot.message + " Работник: " + snapshot.name + ". " +
+          "Для подтверждения попроси назвать фамилию и сказать: " + snapshot.phrase + ". " +
+          "Получай только ясное подтверждение или отказ. На вопрос ответь одним кратким предложением по известным фактам, " +
+          "если подробностей нет — направь к руководителю. Не выдумывай факты. " +
+          "Не более трёх просьб о подтверждении; затем сообщи, что подтверждение не получено.";
+        client.addEventListener(OpenAI.RealtimeAPIEvents.SessionCreated, () => {
+          client.sessionUpdate({session: {
+            type: "realtime", model: "gpt-realtime-2.1", instructions,
+            reasoning: {effort: "low"}, output_modalities: ["audio"],
+            audio: {input: {transcription: {model: "gpt-4o-mini-transcribe", language: "ru"},
+              turn_detection: {type: "semantic_vad", interrupt_response: true}}, output: {voice: "cedar"}}
+          }});
+        });
+        client.addEventListener(OpenAI.RealtimeAPIEvents.SessionUpdated, () => {
+          VoxEngine.sendMediaBetween(call, client);
+          client.responseCreate({instructions: "Представься ИИ-помощником диспетчера, произнеси сообщение и попроси подтверждение."});
+        });
+        client.addEventListener(OpenAI.RealtimeAPIEvents.InputAudioBufferSpeechStarted, () => client.clearMediaBuffer());
+        client.addEventListener(OpenAI.RealtimeAPIEvents.ConversationItemInputAudioTranscriptionCompleted, event => {
+          const data = payload(event), text = data.transcript || data.text;
+          if (text) emit("worker", {text}).catch(error => Logger.write("Worker event failed: " + error));
+        });
+        client.addEventListener(OpenAI.RealtimeAPIEvents.ResponseOutputAudioTranscriptDone, event => {
+          const data = payload(event), text = data.transcript || data.text;
+          if (text) emit("assistant", {text}).catch(error => Logger.write("Assistant event failed: " + error));
+        });
+      } catch (error) { Logger.write("Voice setup failed: " + error); call.hangup(); finish("model_error"); }
+    });
+  } catch (error) { Logger.write("Call setup failed: " + error); await finish("setup_error"); }
+});
