@@ -135,25 +135,10 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
     VoxEngine.sendMediaBetween(call, client);
   }
   function playAnnouncement(text) {
-    try {
-      const player = VoxEngine.createTTSPlayer(text, {voice: VoiceList.Default.ru_RU_Female});
-      player.addEventListener(PlayerEvents.PlaybackFinished, event => {
-        if (event?.error) {
-          Logger.write("Announcement playback error");
-          startDialogueAudio();
-          client.responseCreate({instructions: "Начни с приветствия и прочитай полностью: " + JSON.stringify(text)});
-          return;
-        }
-        emit("assistant", {text}).catch(error => Logger.write("Announcement event failed: " + error));
-        startDialogueAudio();
-      });
-      player.addEventListener(PlayerEvents.Error, () => Logger.write("Announcement player error"));
-      player.sendMediaTo(call);
-    } catch (error) {
-      Logger.write("Announcement setup failed: " + error);
-      startDialogueAudio();
-      client.responseCreate({instructions: "Начни с приветствия и прочитай полностью: " + JSON.stringify(text)});
-    }
+    startDialogueAudio();
+    client.responseCreate({response: {instructions:
+      "Произнеси дословно весь следующий текст от начала до конца. Не добавляй другие слова. " +
+      JSON.stringify(text)}});
   }
   async function checkControl() {
     if (ended) return;
@@ -202,7 +187,7 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
           failModel(code === "credit_balance_exhausted" ? "model_quota_exhausted" : "model_error");
         });
         const instructions = "Ты ИИ-помощник диспетчера. Говори по-русски коротко и вежливо. " +
-          "Начни разговор словами «Здравствуйте. Я ИИ-помощник диспетчера». " +
+          "Приветствие произноси только по отдельной команде первой реплики. После ответа человека не здоровайся повторно. " +
           "Не произноси названия полей, например «сообщение» или «работник». " +
           "Текст уведомления для ответа на вопросы: " + snapshot.message + ". " +
           "Ожидаемая фамилия для подтверждения: " + snapshot.name + ". " +
@@ -240,12 +225,12 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
               finished = true;
               const closing = result.result === "confirmed" ? "Подтверждение принято." :
                 result.result === "negative" ? "Отказ зафиксирован." : "Подтверждение не получено. Сообщу диспетчеру.";
-              client.responseCreate({instructions: "Коротко произнеси: " + closing});
+              client.responseCreate({response: {instructions: "Коротко произнеси только: " + closing}});
               closingTimer = setTimeout(() => { call.hangup(); finish("dialogue_complete"); }, 12000);
             } else if (!finished) {
-              client.responseCreate({instructions: "Подтверждение системой НЕ получено. Не говори, что оно принято. Ответь кратко на последний вопрос работника по текущему сообщению " +
+              client.responseCreate({response: {instructions: "Не здоровайся повторно. Подтверждение системой НЕ получено. Не говори, что оно принято. Ответь кратко на последний вопрос работника по текущему сообщению " +
                 JSON.stringify(snapshot.message) + ". Если подробностей нет, направь к руководителю. " +
-                "Подтверждение пока не проверено. Попроси назвать фамилию и сказать " + JSON.stringify(snapshot.phrase) + "."});
+                "Попроси назвать фамилию и сказать " + JSON.stringify(snapshot.phrase) + "."}});
             }
             }).catch(error => { speechPending = true; Logger.write("Worker event failed: " + error); });
           }
