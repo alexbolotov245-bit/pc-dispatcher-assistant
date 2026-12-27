@@ -52,7 +52,9 @@ async function startVoice(ids,smart=false){
  if(!smart&&!ids.length){err("Отметьте хотя бы одного получателя в столбце «Звонить».");return}
  try{
   err("");stopMedia();
-  let message=$("message").value.trim()||liveCampaigns()[0]?.message||"";
+  let message=$("message").value.trim();
+  if(!message&&!phoneOnly&&!$("phoneMode").checked)message=liveCampaigns()[0]?.message||"";
+  if(!smart&&!message)throw Error("Введите сообщение для текущего обзвона.");
   if(phoneOnly&&!phoneAvailable)throw Error("Телефония не настроена");
   if(phoneOnly||$("phoneMode").checked){
    if(smart)throw Error("Повторный телефонный обзвон требует отдельного просмотра получателей");

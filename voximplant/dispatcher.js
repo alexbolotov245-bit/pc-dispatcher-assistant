@@ -113,7 +113,7 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
     return;
   }
   let call, client, connected = false, ended = false, timer, closingTimer, controlTimer, failures = 0, finished = false;
-  let speechPending = false;
+  let speechPending = false, voiceStarted = false;
   async function finish(reason) {
     if (ended) return;
     ended = true;
@@ -182,18 +182,22 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
           "Для подтверждения попроси назвать фамилию и сказать: " + snapshot.phrase + ". " +
           "Получай только ясное подтверждение или отказ. На вопрос ответь одним кратким предложением по известным фактам, " +
           "если подробностей нет — направь к руководителю. Не выдумывай факты. " +
+          "Не объявляй подтверждение полученным самостоятельно. Итог сообщает система после проверки. " +
           "Не более трёх просьб о подтверждении; затем сообщи, что подтверждение не получено.";
         client.addEventListener(OpenAI.RealtimeAPIEvents.SessionCreated, () => {
           client.sessionUpdate({session: {
             type: "realtime", model: "gpt-realtime-2.1", instructions,
             reasoning: {effort: "low"}, output_modalities: ["audio"],
             audio: {input: {transcription: {model: "gpt-4o-mini-transcribe", language: "ru"},
-              turn_detection: {type: "semantic_vad", interrupt_response: true}}, output: {voice: "cedar"}}
+              turn_detection: {type: "semantic_vad", interrupt_response: true, create_response: false}}, output: {voice: "cedar"}}
           }});
         });
         client.addEventListener(OpenAI.RealtimeAPIEvents.SessionUpdated, () => {
+          if (voiceStarted) return;
+          voiceStarted = true;
           VoxEngine.sendMediaBetween(call, client);
-          client.responseCreate({instructions: "Представься ИИ-помощником диспетчера, произнеси сообщение и попроси подтверждение."});
+          client.responseCreate({instructions: "Представься ИИ-помощником диспетчера. Произнеси дословно текущее сообщение: " +
+            JSON.stringify(snapshot.message) + ". Затем попроси назвать фамилию и сказать " + JSON.stringify(snapshot.phrase) + "."});
         });
         client.addEventListener(OpenAI.RealtimeAPIEvents.InputAudioBufferSpeechStarted, () => {
           speechPending = true;
@@ -206,16 +210,28 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
             emit("worker", {text}).then(result => {
             if (result.finished && !finished) {
               finished = true;
-              // Allow the assistant to finish its short closing sentence.
-              closingTimer = setTimeout(() => { call.hangup(); finish("dialogue_complete"); }, 8000);
+              const closing = result.result === "confirmed" ? "Подтверждение принято." :
+                result.result === "negative" ? "Отказ зафиксирован." : "Подтверждение не получено. Сообщу диспетчеру.";
+              client.responseCreate({instructions: "Коротко произнеси: " + closing});
+              closingTimer = setTimeout(() => { call.hangup(); finish("dialogue_complete"); }, 12000);
+            } else if (!finished) {
+              client.responseCreate({instructions: "Ответь кратко на последний вопрос работника по текущему сообщению " +
+                JSON.stringify(snapshot.message) + ". Если подробностей нет, направь к руководителю. " +
+                "Подтверждение пока не проверено. Попроси назвать фамилию и сказать " + JSON.stringify(snapshot.phrase) + "."});
             }
             }).catch(error => { speechPending = true; Logger.write("Worker event failed: " + error); });
           }
         });
+        client.addEventListener(OpenAI.RealtimeAPIEvents.ConversationItemInputAudioTranscriptionFailed, () => {
+          failModel("transcription_unavailable");
+        });
         client.addEventListener(OpenAI.RealtimeAPIEvents.ResponseOutputAudioTranscriptDone, event => {
           const data = payload(event), text = data.transcript || data.text;
           if (typeof text === "string" && text.trim()) emit("assistant", {text}).then(() => {
-            if (finished) { call.hangup(); finish("dialogue_complete"); }
+            if (finished) {
+              if (closingTimer) clearTimeout(closingTimer);
+              closingTimer = setTimeout(() => { call.hangup(); finish("dialogue_complete"); }, 5000);
+            }
           }).catch(error => Logger.write("Assistant event failed: " + error));
         });
       } catch (error) { Logger.write("Voice setup failed: " + error); failModel("model_error"); }
