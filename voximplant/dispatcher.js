@@ -113,7 +113,7 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
     return;
   }
   let call, client, connected = false, ended = false, timer, closingTimer, controlTimer, failures = 0, finished = false;
-  let speechPending = false, voiceStarted = false, player = null;
+  let speechPending = false, voiceStarted = false;
   async function finish(reason) {
     if (ended) return;
     ended = true;
@@ -130,42 +130,6 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
     const completion = finish(reason);
     try { call?.hangup(); } catch (_) {}
     return completion;
-  }
-  function playAnnouncement(text) {
-    try {
-      player = VoxEngine.createURLPlayer({
-        method: URLPlayerRequestMethod.POST,
-        url: "https://api.openai.com/v1/audio/speech",
-        headers: [
-          {name: "Authorization", value: "Bearer " + modelKey},
-          {name: "Content-Type", value: "application/json"}
-        ],
-        body: {text: JSON.stringify({model: "gpt-4o-mini-tts", voice: "cedar",
-          input: text, response_format: "mp3"})}
-      }, {progressivePlayback: true});
-      player.addEventListener(PlayerEvents.PlaybackFinished, () => {
-        player = null;
-        emit("assistant", {text}).catch(error => Logger.write("Announcement event failed: " + error));
-        call.sendMediaTo(client);
-        client.sendMediaTo(call);
-      });
-      player.addEventListener(PlayerEvents.Error, event => {
-        Logger.write("Announcement playback failed: " + String(event?.code || "unknown"));
-        player = null;
-        call.sendMediaTo(client);
-        client.sendMediaTo(call);
-        client.responseCreate({instructions: "Произнеси полностью и дословно это сообщение, затем попроси подтверждение: " +
-          JSON.stringify(text)});
-      });
-      player.sendMediaTo(call);
-    } catch (error) {
-      Logger.write("Announcement player setup failed: " + error);
-      player = null;
-      call.sendMediaTo(client);
-      client.sendMediaTo(call);
-      client.responseCreate({instructions: "Произнеси полностью и дословно это сообщение, затем попроси подтверждение: " +
-        JSON.stringify(text)});
-    }
   }
   async function checkControl() {
     if (ended) return;
@@ -234,15 +198,12 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
           voiceStarted = true;
           const announcement = "Здравствуйте. Я ИИ-помощник диспетчера. " + snapshot.message +
             ". Для подтверждения назовите вашу фамилию и скажите: " + snapshot.phrase + ".";
-          playAnnouncement(announcement);
+          VoxEngine.sendMediaBetween(call, client);
+          client.responseCreate({instructions: "Сейчас сразу произнеси вслух без сокращений это сообщение: " +
+            JSON.stringify(announcement) + ". Не заменяй его пересказом."});
         });
         client.addEventListener(OpenAI.RealtimeAPIEvents.InputAudioBufferSpeechStarted, () => {
           speechPending = true;
-          if (player) {
-            try { player.stop(); } catch (_) {}
-            player = null;
-            client.sendMediaTo(call);
-          }
           client.clearMediaBuffer();
         });
         client.addEventListener(OpenAI.RealtimeAPIEvents.ConversationItemInputAudioTranscriptionCompleted, event => {

@@ -109,7 +109,9 @@ def canonical_confirmation(text, name, phrase):
 def classify_for_worker(text, name, phrase):
     label=classify(text)
     if label in ("no","repeat"): return label
-    if re.search(r"\b(я\s+)?не\s+(буду|пойду|вышел|вышла|приеду|приду)\b", text.lower()) and not re.search(r"\b(да|но|нет)\b",text.lower()):
+    refusal = re.search(r"\bне\s+(буду|будет|поеду|пойду|приеду|приду)\b", text.lower())
+    explicit_no = re.fullmatch(r"\s*нет[\s.,!?]*", text.lower())
+    if (refusal or explicit_no) and not canonical_confirmation(text, name, phrase):
         return "no"
     if canonical_confirmation(text, name, phrase) is not None:
         return "yes"

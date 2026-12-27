@@ -19,6 +19,23 @@ def setup(monkeypatch):
     return state
 
 
+def test_explicit_refusal_never_redials(monkeypatch):
+    state = setup(monkeypatch)
+    review = phone.prepare(state, "Инструктаж", [state["workers"][0]["id"]], "Да, я буду", 3)
+    phone.confirm(state, review, "refusal")
+    job = phone.claim(state)
+    cid = job["correlation_id"]
+    phone.event(state, {"event_id": "connected", "correlation_id": cid, "type": "connected"})
+    phone.event(state, {"event_id": "refusal", "correlation_id": cid, "type": "worker",
+                        "text": "Нет, меня не будет."})
+    phone.event(state, {"event_id": "ended", "correlation_id": cid, "type": "ended"})
+    call = state["campaigns"][0]["calls"][0]
+    assert call["result"] == "negative"
+    assert call["dial_count"] == 1
+    assert state["campaigns"][0]["status"] == "completed"
+    assert phone.claim(state) is None
+
+
 def test_review_snapshot_and_sequential_calls(monkeypatch):
     state = setup(monkeypatch)
     ids = [w["id"] for w in state["workers"]]

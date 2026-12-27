@@ -6,6 +6,7 @@ def test_corrects_close_surname_only_with_explicit_agreement():
     assert canonical_confirmation("Болоков дай я буду.", "Болотов", "Да, я буду") == "Болотов, да, я буду."
     assert classify_for_worker("Болока дай я буду.", "Болотов", "Да, я буду") == "unclear"
     assert classify_for_worker("Болотов, я не буду.", "Болотов", "Да, я буду") == "no"
+    assert classify_for_worker("Нет, меня не будет.", "Болотов", "Да, я буду") == "no"
     assert classify_for_worker("Иванов, да, я буду.", "Болотов", "Да, я буду") == "unclear"
     assert classify_for_worker("Болотов, если смогу, да, я буду.", "Болотов", "Да, я буду") == "unclear"
 
