@@ -195,6 +195,8 @@ def state(req: Request):
 @app.post("/api/v1/action")
 def action(req: Request, body: Action):
     guard(req)
+    if (PROD or os.getenv("ENABLE_REAL_CALLS")=="1") and body.op in ("start", "voice_start", "voice_retry", "resume_voice"):
+        raise HTTPException(400, "Используйте телефонный обзвон")
     if body.op == "phone_confirm" and (not PASSWORD or len(SECRET) < 32):
         raise HTTPException(503, "Для реальных звонков настройте вход оператора")
     result = orchestration_request("action", body.model_dump(exclude_none=True), req.headers.get("Idempotency-Key"))
@@ -207,7 +209,7 @@ def action(req: Request, body: Action):
 # Hosted preview uses an isolated browser simulation until production is configured.
 @app.get("/api/v1/config")
 def config():
-    return {"browserDemo": PROD and not bool(os.getenv("ORCHESTRATOR_URL") or os.getenv("DISPATCHER_EMBEDDED")=="1"), "localSpeech": not PROD and bool(os.getenv("SPEECH_URL")),
+    return {"phoneOnly": PROD or os.getenv("ENABLE_REAL_CALLS")=="1", "browserDemo": PROD and not bool(os.getenv("ORCHESTRATOR_URL") or os.getenv("DISPATCHER_EMBEDDED")=="1"), "localSpeech": not PROD and bool(os.getenv("SPEECH_URL")),
             "voiceLab": lab_enabled(), "realtimeVoice": lab_enabled() and bool(os.getenv("OPENAI_API_KEY")),
             "telephonyEnabled": os.getenv("ENABLE_REAL_CALLS")=="1" and bool(os.getenv("ORCHESTRATOR_URL") or os.getenv("DISPATCHER_EMBEDDED")=="1")}
 

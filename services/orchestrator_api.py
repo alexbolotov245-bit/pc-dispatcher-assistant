@@ -123,7 +123,7 @@ def execute_action(body: Action, key=None):
             elif op=="voice_start":
                 c.voice_start(s,b["message"],b["ids"],key,b["phrase"],b["dial_attempts"])
             elif op=="phone_prepare":
-                review_id=phone.prepare(s,b["message"],b["ids"],b["phrase"])
+                review_id=phone.prepare(s,b["message"],b["ids"],b["phrase"],b["dial_attempts"])
                 result=c.public(s)
                 result["phone_review"]={"id":review_id,"expires":s["real_review"]["expires"],**s["real_review"]["snapshot"]}
                 if key: commands[key]=digest

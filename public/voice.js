@@ -53,12 +53,13 @@ async function startVoice(ids,smart=false){
  try{
   err("");stopMedia();
   let message=$("message").value.trim()||liveCampaigns()[0]?.message||"";
-  if($("phoneMode").checked){
+  if(phoneOnly&&!phoneAvailable)throw Error("Телефония не настроена");
+  if(phoneOnly||$("phoneMode").checked){
    if(smart)throw Error("Повторный телефонный обзвон требует отдельного просмотра получателей");
-   let reviewed=await api("action",{op:"phone_prepare",message,ids,phrase:getPhrase()},crypto.randomUUID());
+   let reviewed=await api("action",{op:"phone_prepare",message,ids,phrase:getPhrase(),dial_attempts:dialAttempts()},crypto.randomUUID());
    let review=reviewed.phone_review;
    let list=review.workers.map(w=>w.name+" · "+w.phone).join("\n");
-   if(!confirm("РЕАЛЬНЫЕ ТЕЛЕФОННЫЕ ЗВОНКИ через Voximplant\n\nСообщение: "+review.message+"\nФраза подтверждения: "+review.phrase+"\n\nПолучатели:\n"+list+"\n\nПодтвердить запуск?"))return;
+   if(!confirm("РЕАЛЬНЫЕ ТЕЛЕФОННЫЕ ЗВОНКИ через Voximplant\n\nСообщение: "+review.message+"\nФраза подтверждения: "+review.phrase+"\nМаксимум попыток на получателя: "+review.dial_attempts+"\n\nПолучатели:\n"+list+"\n\nПодтвердить платный запуск?"))return;
    state=await api("action",{op:"phone_confirm",review_id:review.id},crypto.randomUUID());
    viewed=null;lastBoard="";render();return;
   }

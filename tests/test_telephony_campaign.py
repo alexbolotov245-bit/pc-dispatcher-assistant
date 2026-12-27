@@ -79,7 +79,7 @@ def test_provider_failure_reason_is_preserved(monkeypatch):
 
 def test_three_unclear_answers_end_confirmation_attempts(monkeypatch):
     state = setup(monkeypatch)
-    review = phone.prepare(state, "Вопрос", [state["workers"][0]["id"]], "Да, я буду")
+    review = phone.prepare(state, "Вопрос", [state["workers"][0]["id"]], "Да, я буду", dial_attempts=1)
     phone.confirm(state, review, "attempt-limit")
     job = phone.claim(state)
     cid = job["correlation_id"]
@@ -91,6 +91,72 @@ def test_three_unclear_answers_end_confirmation_attempts(monkeypatch):
     assert call["reason"] == "confirmation_attempts_exhausted"
     phone.event(state, {"event_id": "ended", "correlation_id": cid, "type": "ended"})
     assert state["campaigns"][0]["status"] == "completed"
+
+
+def test_phone_retries_until_confirmed_or_limit(monkeypatch):
+    state = setup(monkeypatch)
+    review = phone.prepare(state, "Вопрос", [w["id"] for w in state["workers"]], "Да, я буду", 3)
+    phone.confirm(state, review, "retry-test")
+    camp = state["campaigns"][0]
+    for attempt in range(3):
+        job = phone.claim(state)
+        assert job["phone"] == "+70000000001"
+        cid = job["correlation_id"]
+        phone.dispatch_result(state, cid, provider_id="simulated")
+        end = {"event_id": "end-" + str(attempt), "correlation_id": cid,
+               "type": "ended", "reason": "connection_failed"}
+        assert phone.event(state, end)
+        assert not phone.event(state, end)  # duplicate webhook cannot advance the queue
+        if attempt < 2:
+            assert camp["current_index"] == 0
+            with pytest.raises(ValueError):
+                phone.bootstrap(state, cid)
+    assert camp["calls"][0]["result"] == "not_connected"
+    assert camp["calls"][0]["dial_count"] == 3
+    assert len(camp["calls"][0]["attempt_history"]) == 2
+    job = phone.claim(state)
+    assert job["phone"] == "+70000000002"
+    cid = job["correlation_id"]
+    phone.event(state, {"event_id": "connected", "correlation_id": cid, "type": "connected"})
+    phone.event(state, {"event_id": "yes", "correlation_id": cid, "type": "worker", "text": "Орлов, да, я буду"})
+    phone.event(state, {"event_id": "done", "correlation_id": cid, "type": "ended"})
+    assert camp["status"] == "completed"
+    assert camp["calls"][1]["dial_count"] == 1
+    assert phone.claim(state) is None
+
+
+def test_no_retry_on_refusal_or_stop(monkeypatch):
+    state = setup(monkeypatch)
+    review = phone.prepare(state, "Вопрос", [state["workers"][0]["id"]], "Да, я буду", 3)
+    phone.confirm(state, review, "refusal")
+    cid = phone.claim(state)["correlation_id"]
+    phone.event(state, {"event_id": "c", "correlation_id": cid, "type": "connected"})
+    phone.event(state, {"event_id": "n", "correlation_id": cid, "type": "worker", "text": "Нет"})
+    phone.event(state, {"event_id": "e", "correlation_id": cid, "type": "ended"})
+    assert state["campaigns"][0]["status"] == "completed"
+    assert phone.claim(state) is None
+
+
+def test_connected_without_confirmation_retries_on_new_call(monkeypatch):
+    state = setup(monkeypatch)
+    review = phone.prepare(state, "Вопрос", [state["workers"][0]["id"]], "Да, я буду", 3)
+    phone.confirm(state, review, "unconfirmed-retry")
+    first = phone.claim(state)["correlation_id"]
+    phone.event(state, {"event_id": "c1", "correlation_id": first, "type": "connected"})
+    phone.event(state, {"event_id": "e1", "correlation_id": first, "type": "ended"})
+    call = state["campaigns"][0]["calls"][0]
+    assert call["attempt_history"][0]["result"] == "unconfirmed"
+    second = phone.claim(state)["correlation_id"]
+    assert second != first and call["dial_count"] == 2
+    phone.dispatch_result(state, first, error="late response")
+    assert call["dispatch"] == "sending"
+    phone.event(state, {"event_id": "c2", "correlation_id": second, "type": "connected"})
+    phone.event(state, {"event_id": "y2", "correlation_id": second, "type": "worker",
+                        "text": "Соколов, да, я буду"})
+    phone.event(state, {"event_id": "e2", "correlation_id": second, "type": "ended"})
+    assert call["result"] == "confirmed"
+    assert state["campaigns"][0]["status"] == "completed"
+    assert phone.claim(state) is None
 
 
 def test_gateway_rejects_unsigned(monkeypatch):

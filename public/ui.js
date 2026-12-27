@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-let localSpeech=false,realtimeVoice=false;let state={workers:[],campaigns:[]},selected=new Set(),knownWorkers=new Set(),viewed=null,localDemo=false,lastBoard="";
+let localSpeech=false,realtimeVoice=false,phoneOnly=false,phoneAvailable=false;let state={workers:[],campaigns:[]},selected=new Set(),knownWorkers=new Set(),viewed=null,localDemo=false,lastBoard="";
 const results={confirmed:"Подтверждено",negative:"Отрицательный ответ",unconfirmed:"Нет подтверждения",not_connected:"Нет соединения",stopped:"Остановлено"};
 function el(tag,txt,cls){let e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e}
 function dot(color){return el("span",null,"dot "+color)}
@@ -30,6 +30,14 @@ function resultCard(x,c){
   let details=el("details"),summary=el("summary","Расшифровка");details.append(summary);
   for(const e of ev.filter(e=>e.text))details.append(el("p",e.speaker+" · "+e.text));
   card.append(details);
+ }
+ if(x.attempt_history?.length){
+  let history=el("details");history.append(el("summary","Предыдущие попытки"));
+  for(const [i,a] of x.attempt_history.entries()){
+   history.append(el("p","Попытка "+(i+1)+" · "+(results[a.result]||"Без результата")));
+   for(const e of (a.events||[]).filter(e=>e.text))history.append(el("p",e.speaker+" · "+e.text));
+  }
+  card.append(history);
  }
  if(c?.mode==="voice"){
   clipStore("get",c.id+":"+x.worker.id).then(blob=>{
@@ -149,10 +157,10 @@ function render(){
  }
  let running=state.campaigns.find(x=>x.status==="running");
  renderMissedReport(current,running);
- $("start").disabled=!!running||!state.workers.length;
- $("repeat").disabled=!!running||!state.workers.some(w=>selected.has(w.id));
+ $("start").disabled=!!running||!state.workers.length||(phoneOnly&&!phoneAvailable);
+ $("repeat").disabled=!!running||!state.workers.some(w=>selected.has(w.id))||(phoneOnly&&!phoneAvailable);
  $("stop").disabled=!running;
- $("smartRetry").disabled=!!voiceRun||!(running?.mode==="voice"||resumableCampaign()||retryCandidates().length);
+ $("smartRetry").disabled=(phoneOnly&&(!phoneAvailable||!!running))||!!voiceRun||!(running?.mode==="voice"||resumableCampaign()||retryCandidates().length);
  $("closeSession").disabled=!state.active_session;
  $("historyList").replaceChildren();
  let closed=(state.sessions||[]).filter(s=>s.status==="closed");
@@ -173,9 +181,9 @@ $("repeat").onclick=()=>startVoice([...selected].filter(id=>state.workers.some(w
 $("smartRetry").onclick=async()=>{
  if(voiceRun)return;
  let c=state.campaigns.find(x=>x.status==="running"&&x.mode==="voice");
- if(c){viewed=null;attachVoice(c);return}
+ if(c&&!phoneOnly){viewed=null;attachVoice(c);return}
  let paused=resumableCampaign();
- if(paused){
+ if(paused&&!phoneOnly){
   if(!await act("resume_voice",{id:paused.id}))return;
   c=state.campaigns.find(x=>x.id===paused.id&&x.status==="running");
   if(c){viewed=null;attachVoice(c)}
@@ -220,17 +228,27 @@ async function refresh(){
 }
 async function boot(){
  let cfg=await fetch("/api/v1/config").then(r=>r.json());localDemo=cfg.browserDemo;localSpeech=cfg.localSpeech;realtimeVoice=cfg.realtimeVoice;
- if(cfg.telephonyEnabled){$("phoneOption").hidden=false;$("phoneMode").onchange=()=>{
+ phoneOnly=!!cfg.phoneOnly;phoneAvailable=!!cfg.telephonyEnabled;
+ if(phoneOnly){
+  $("phoneMode").checked=phoneAvailable;
+  $("phoneOption").hidden=true;$("realtimeOption").hidden=true;
+  $("recordClip").closest("label").hidden=true;
+  document.querySelector(".mode").textContent=phoneAvailable?"● Телефонный обзвон · Voximplant":"● Телефония недоступна";
+  document.querySelector("footer").textContent="ПЧ · Телефонный обзвон через Voximplant";
+  $("voiceHint").textContent=phoneAvailable
+   ?"Сообщение прозвучит в телефонном звонке. Перед запуском подтвердите получателей и предел попыток."
+   :"Телефония не настроена. Запуск звонков недоступен.";
+ }else if(cfg.telephonyEnabled){$("phoneOption").hidden=false;$("phoneMode").onchange=()=>{
   let active=$("phoneMode").checked;
   document.querySelector(".mode").textContent=active?"● Телефонный обзвон · Voximplant":"● Симуляция без телефонных звонков";
   document.querySelector("footer").textContent=active?"ПЧ · Телефонный режим · Вызовы только после подтверждения получателей":"ПЧ · Симуляция голосового обзвона · Телефонные звонки не выполняются";
   $("voiceHint").textContent=active?"Реальные звонки через Voximplant. Голос Cedar и расшифровка передаются OpenAI. Список номеров будет показан перед запуском.":"Симуляция разговора через микрофон. Реальные телефонные звонки не выполняются. Аудиозапись включается отдельно.";
  };}
- if(realtimeVoice){
+ if(realtimeVoice&&!phoneOnly){
   $("realtimeOption").hidden=false;
   $("voiceHint").textContent="Голос Cedar. Во время ответа диспетчера микрофон остаётся включённым для перебивания. Когда Cedar выбран, звук микрофона и сообщение передаются OpenAI. Телефонные звонки пока не выполняются.";
  }
- if(localDemo)document.querySelector(".mode").textContent="● Браузерная симуляция";
+ if(localDemo&&!phoneOnly)document.querySelector(".mode").textContent="● Браузерная симуляция";
  if(await refresh())showWorkspace();else if($("login").hidden){document.querySelector("main").hidden=false;document.querySelector("main").inert=false}
 }
 boot().catch(e=>{showLogin();$("loginError").textContent="Не удалось загрузить приложение. Обновите страницу."});
