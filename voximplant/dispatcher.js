@@ -217,7 +217,7 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
           "Получай только ясное подтверждение или отказ. На вопрос ответь одним кратким предложением по известным фактам, " +
           "если подробностей нет — направь к руководителю. Не выдумывай факты. " +
           "Никогда не говори об администраторе, отправке ответа на проверку или ожидании подтверждения. " +
-          "Когда ответ принят, коротко скажи, что подтверждение получено. " +
+          "Не объявляй подтверждение полученным по собственной оценке ответа. " +
           "При неясном ответе попроси повторить фамилию и согласие.";
         client.addEventListener(OpenAI.RealtimeAPIEvents.SessionCreated, () => {
           client.sessionUpdate({session: {
@@ -256,7 +256,7 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
               client.responseCreate({instructions: "Коротко произнеси: " + closing});
               closingTimer = setTimeout(() => { call.hangup(); finish("dialogue_complete"); }, 12000);
             } else if (!finished) {
-              client.responseCreate({instructions: "Ответь кратко на последний вопрос работника по текущему сообщению " +
+              client.responseCreate({instructions: "Подтверждение системой НЕ получено. Не говори, что оно принято. Ответь кратко на последний вопрос работника по текущему сообщению " +
                 JSON.stringify(snapshot.message) + ". Если подробностей нет, направь к руководителю. " +
                 "Подтверждение пока не проверено. Попроси назвать фамилию и сказать " + JSON.stringify(snapshot.phrase) + "."});
             }
