@@ -53,12 +53,13 @@ async function run() {
   handlers.SessionCreated();
   handlers.SessionUpdated();
   handlers.SessionUpdated();
-  assert.equal(mediaConnections, 1);
+  assert.equal(mediaConnections, 0);
   assert.equal(hangups, 0);
   assert.equal(players.length, 1);
   assert.match(JSON.parse(players[0].request.body.text).input, /Инструктаж/);
   players[0].handlers.played({});
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(mediaConnections, 1);
   assert.equal(events[1].type, "assistant");
   assert.equal(responses.length, 0);
   handlers.InputAudioBufferSpeechStarted();

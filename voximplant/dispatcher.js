@@ -113,7 +113,7 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
     return;
   }
   let call, client, connected = false, ended = false, timer, closingTimer, controlTimer, failures = 0, finished = false;
-  let speechPending = false, voiceStarted = false, player = null, announcementPlayed = false;
+  let speechPending = false, voiceStarted = false, player = null;
   async function finish(reason) {
     if (ended) return;
     ended = true;
@@ -144,14 +144,15 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
           input: text, response_format: "mp3"})}
       }, {progressivePlayback: true});
       player.addEventListener(PlayerEvents.PlaybackFinished, () => {
-        announcementPlayed = true;
         player = null;
         emit("assistant", {text}).catch(error => Logger.write("Announcement event failed: " + error));
+        call.sendMediaTo(client);
         client.sendMediaTo(call);
       });
       player.addEventListener(PlayerEvents.Error, event => {
         Logger.write("Announcement playback failed: " + String(event?.code || "unknown"));
         player = null;
+        call.sendMediaTo(client);
         client.sendMediaTo(call);
         client.responseCreate({instructions: "Произнеси полностью и дословно это сообщение, затем попроси подтверждение: " +
           JSON.stringify(text)});
@@ -160,6 +161,7 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
     } catch (error) {
       Logger.write("Announcement player setup failed: " + error);
       player = null;
+      call.sendMediaTo(client);
       client.sendMediaTo(call);
       client.responseCreate({instructions: "Произнеси полностью и дословно это сообщение, затем попроси подтверждение: " +
         JSON.stringify(text)});
@@ -230,7 +232,6 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
         client.addEventListener(OpenAI.RealtimeAPIEvents.SessionUpdated, () => {
           if (voiceStarted) return;
           voiceStarted = true;
-          call.sendMediaTo(client);
           const announcement = "Здравствуйте. Я ИИ-помощник диспетчера. " + snapshot.message +
             ". Для подтверждения назовите вашу фамилию и скажите: " + snapshot.phrase + ".";
           playAnnouncement(announcement);
