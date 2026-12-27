@@ -22,6 +22,8 @@ function resultCard(x,c){
  if(!x){card.append(el("span","—","muted"));return card}
  let head=el("div");head.append(dot(x.color),el("b",x.worker.name+" · "+(results[x.result]||"Ожидание результата")));card.append(head);
  if(x.reason?.startsWith("user_cancelled"))card.append(el("div","Вызов отменён пользователем","muted"));
+ if(x.reason==="model_quota_exhausted")card.append(el("div","Обзвон остановлен: исчерпан баланс OpenAI API. Пополните баланс перед новым запуском.","muted"));
+ else if(x.reason?.startsWith("model_"))card.append(el("div","Голосовой сервис недоступен. Обзвон остановлен.","muted"));
  if(x.dial_count)card.append(el("div","Попыток набора: "+x.dial_count,"muted"));
  let ev=x.events||[], first=ev[0],answer=[...ev].reverse().find(e=>e.speaker==="Работник"&&e.text);
  if(first)card.append(el("div",new Date(first.time*1000).toLocaleTimeString("ru-RU"),"muted"));

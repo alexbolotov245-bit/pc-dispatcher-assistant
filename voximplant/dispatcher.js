@@ -36,6 +36,44 @@ function payload(event) {
   return data?.payload ?? data;
 }
 
+// Exercise the voice connection without creating a PSTN leg.
+async function diagnoseVoice(id) {
+  const report = {stage: "starting"};
+  let client, done = false, timeout;
+  async function finish(stage, code) {
+    if (done) return;
+    done = true;
+    if (timeout) clearTimeout(timeout);
+    report.stage = stage;
+    if (typeof code === "number") report.code = code;
+    try { await ApplicationStorage.put(id, JSON.stringify(report), 300); } catch (_) {}
+    try { client?.close(); } catch (_) {}
+    VoxEngine.terminate();
+  }
+  timeout = setTimeout(() => finish("timeout"), 20000);
+  try {
+    client = await OpenAI.createRealtimeAPIClient({
+      apiKey: modelKey, model: "gpt-realtime-2.1",
+      onWebSocketClose: event => finish("socket_closed", Number(event?.code))
+    });
+    client.addEventListener(OpenAI.RealtimeAPIEvents.SessionCreated, () => {
+      report.created = true;
+      client.sessionUpdate({session: {
+        type: "realtime", model: "gpt-realtime-2.1", reasoning: {effort: "low"},
+        output_modalities: ["audio"],
+        audio: {input: {transcription: {model: "gpt-4o-mini-transcribe", language: "ru"},
+          turn_detection: {type: "semantic_vad", interrupt_response: true}}, output: {voice: "cedar"}}
+      }});
+    });
+    client.addEventListener(OpenAI.RealtimeAPIEvents.SessionUpdated, () => finish("updated"));
+    client.addEventListener(OpenAI.RealtimeAPIEvents.Error, event => {
+      const error = payload(event)?.error;
+      report.error = String(error?.code || error?.type || "session_error").slice(0, 80);
+      finish("error");
+    });
+  } catch (_) { await finish("creation_failed"); }
+}
+
 // Explicit no-PSTN diagnostic. Only status codes are stored; no credentials or phone numbers.
 async function diagnose(id) {
   const report = {stage: "start", hmacHex: false};
@@ -66,6 +104,10 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
   signingKey = VoxEngine.getSecretValue("DISPATCHER_GATEWAY_SECRET");
   callerId = VoxEngine.getSecretValue("DISPATCHER_CALLER_ID");
   modelKey = VoxEngine.getSecretValue("OPENAI_API_KEY");
+  if (/^diagvoice:[a-f0-9-]{36}$/.test(correlationId || "")) {
+    await diagnoseVoice(correlationId);
+    return;
+  }
   if (/^diag:[a-f0-9-]{36}$/.test(correlationId || "")) {
     await diagnose(correlationId);
     return;
@@ -82,6 +124,12 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
     try { await emit("ended", {reason}); } catch (error) { Logger.write("Final event delivery failed: " + error); }
     try { client?.close(); } catch (_) {}
     VoxEngine.terminate();
+  }
+  function failModel(reason) {
+    // Set the terminal reason before hangup fires Disconnected.
+    const completion = finish(reason);
+    try { call?.hangup(); } catch (_) {}
+    return completion;
   }
   async function checkControl() {
     if (ended) return;
@@ -123,7 +171,11 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
         timer = setTimeout(() => { call.hangup(); finish("call_timeout"); }, 120000);
         client = await OpenAI.createRealtimeAPIClient({
           apiKey: modelKey, model: "gpt-realtime-2.1",
-          onWebSocketClose: () => { call.hangup(); finish("model_disconnected"); }
+          onWebSocketClose: () => { failModel("model_disconnected"); }
+        });
+        client.addEventListener(OpenAI.RealtimeAPIEvents.Error, event => {
+          const code = payload(event)?.error?.code;
+          failModel(code === "credit_balance_exhausted" ? "model_quota_exhausted" : "model_error");
         });
         const instructions = "Ты ИИ-помощник диспетчера. Говори по-русски коротко и вежливо. " +
           "Сообщение: " + snapshot.message + " Работник: " + snapshot.name + ". " +
@@ -166,7 +218,7 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
             if (finished) { call.hangup(); finish("dialogue_complete"); }
           }).catch(error => Logger.write("Assistant event failed: " + error));
         });
-      } catch (error) { Logger.write("Voice setup failed: " + error); call.hangup(); finish("model_error"); }
+      } catch (error) { Logger.write("Voice setup failed: " + error); failModel("model_error"); }
     });
   } catch (error) { Logger.write("Call setup failed: " + error); await finish("setup_error"); }
 });

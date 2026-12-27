@@ -145,12 +145,21 @@ def event(s, body):
             if attempts >= 3:
                 call.update(color="yellow", result="unconfirmed", reason="confirmation_attempts_exhausted")
     else:
+        reason = body.get("reason", "")
         if not call.get("result"):
             if call.get("connected"):
                 call.update(color="yellow", result="unconfirmed", reason=body.get("reason", "disconnected_after_connection"))
             else:
                 call.update(color="red", result="not_connected", reason=body.get("reason", "connection_failed"))
         c.voice_log(call, "Завершено")
+        # A model outage affects the whole campaign. Do not dial again or
+        # misclassify the remaining recipients as unreachable.
+        if reason in ("model_quota_exhausted", "model_disconnected", "model_error"):
+            camp.update(status="stopped", stop_after_current=True)
+            for other in camp["calls"]:
+                if other is not call and not other.get("result"):
+                    other.update(stage="Остановлено", result="stopped", reason=reason, color="gray")
+            return True
         # Retry only after the provider has definitively ended this call.
         # Explicit refusals and provider configuration errors are terminal.
         if (not camp.get("stop_after_current")

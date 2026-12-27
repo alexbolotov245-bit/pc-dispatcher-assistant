@@ -176,6 +176,21 @@ def test_missing_transcription_does_not_redial(monkeypatch):
     assert phone.claim(state) is None
 
 
+@pytest.mark.parametrize("reason", ["model_quota_exhausted", "model_disconnected", "model_error"])
+def test_model_failure_stops_campaign_without_redial(monkeypatch, reason):
+    state = setup(monkeypatch)
+    review = phone.prepare(state, "Вопрос", [w["id"] for w in state["workers"]], "Да, я буду", 3)
+    phone.confirm(state, review, "model-failure")
+    cid = phone.claim(state)["correlation_id"]
+    phone.event(state, {"event_id": "c", "correlation_id": cid, "type": "connected"})
+    phone.event(state, {"event_id": "e", "correlation_id": cid, "type": "ended", "reason": reason})
+    camp = state["campaigns"][0]
+    assert camp["status"] == "stopped"
+    assert camp["calls"][0]["reason"] == reason
+    assert camp["calls"][1]["result"] == "stopped"
+    assert phone.claim(state) is None
+
+
 def test_gateway_rejects_unsigned(monkeypatch):
     monkeypatch.setenv("GATEWAY_SECRET", "x" * 32)
     with TestClient(gateway) as client:
