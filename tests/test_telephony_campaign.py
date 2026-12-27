@@ -162,7 +162,7 @@ def test_connected_without_confirmation_retries_on_new_call(monkeypatch):
     assert phone.claim(state) is None
 
 
-def test_missing_transcription_does_not_redial(monkeypatch):
+def test_missing_transcription_redials_within_limit(monkeypatch):
     state = setup(monkeypatch)
     review = phone.prepare(state, "Вопрос", [state["workers"][0]["id"]], "Да, я буду", 3)
     phone.confirm(state, review, "transcription-test")
@@ -171,9 +171,9 @@ def test_missing_transcription_does_not_redial(monkeypatch):
     phone.event(state, {"event_id": "e", "correlation_id": cid, "type": "ended",
                        "reason": "transcription_unavailable"})
     call = state["campaigns"][0]["calls"][0]
-    assert call["result"] == "unconfirmed"
-    assert call["reason"] == "transcription_unavailable"
-    assert phone.claim(state) is None
+    assert call["attempt_history"][0]["result"] == "unconfirmed"
+    assert call["attempt_history"][0]["reason"] == "transcription_unavailable"
+    assert phone.claim(state)["correlation_id"] != cid
 
 
 @pytest.mark.parametrize("reason", ["model_quota_exhausted", "model_disconnected", "model_error"])
