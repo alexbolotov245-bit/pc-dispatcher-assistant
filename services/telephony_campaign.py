@@ -5,6 +5,7 @@ import secrets
 import time
 from services import campaign as c
 from services.dialogue_client import classify_for_worker, outcome
+from services.dialogue import canonical_confirmation
 
 
 def prepare(s, message, ids, phrase, dial_attempts=3):
@@ -124,7 +125,8 @@ def event(s, body):
     if camp["status"] != "running" or call is not camp["calls"][camp["current_index"]]:
         raise ValueError("Вызов уже завершён")
     text = body.get("text", "")
-    if kind in ("assistant", "worker") and (not isinstance(text, str) or not text.strip() or len(text) > 2000):
+    limit = 5000 if kind == "assistant" else 2000
+    if kind in ("assistant", "worker") and (not isinstance(text, str) or not text.strip() or len(text) > limit):
         raise ValueError("Некорректная реплика")
     if kind in ("assistant", "worker") and not call.get("connected"):
         raise ValueError("Нет соединения")
@@ -136,7 +138,10 @@ def event(s, body):
         c.voice_log(call, "Реплика диспетчера", "Диспетчер", text)
     elif kind == "worker":
         label = classify_for_worker(text, call["worker"]["name"], camp["phrase"])
-        c.voice_log(call, "Получен ответ", "Работник", text, label)
+        corrected = canonical_confirmation(text, call["worker"]["name"], camp["phrase"]) if label == "yes" else None
+        c.voice_log(call, "Получен ответ", "Работник", corrected or text, label)
+        if corrected and corrected != text:
+            call["events"][-1]["raw_text"] = text
         if label in ("yes", "no") and not call.get("result"):
             call["color"], call["result"] = outcome(label)
             call["reason"] = c.REASONS[label]

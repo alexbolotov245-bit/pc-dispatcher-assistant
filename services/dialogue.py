@@ -67,17 +67,50 @@ def script(message, scenario, phrase="Да, я буду", name="Работник
     return events
 
 
+def _distance(a, b):
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        next_row = [i]
+        for j, y in enumerate(b, 1):
+            next_row.append(min(next_row[-1] + 1, row[j] + 1, row[j-1] + (x != y)))
+        row = next_row
+    return row[-1]
+
+
+def canonical_confirmation(text, name, phrase):
+    """Return a corrected affirmative transcript only with a close name match."""
+    tokens = list(re.finditer(r"[а-яёa-z]+", text, re.I))
+    norm = lambda s: s.lower().replace("ё", "е")
+    spoken = [norm(t.group()) for t in tokens]
+    surname = re.findall(r"[а-яёa-z]+", norm(name))
+    target = re.findall(r"[а-яёa-z]+", norm(phrase))
+    if not surname or not target or any(w in spoken for w in ("нет", "не", "если", "возможно")):
+        return None
+    # Russian ASR sometimes renders the affirmative "да" as "дай".
+    comparable = spoken.copy()
+    if target[0] == "да":
+        comparable = ["да" if w == "дай" else w for w in comparable]
+    phrase_positions = [i for i in range(len(comparable)-len(target)+1)
+                        if comparable[i:i+len(target)] == target]
+    best = None
+    for i in range(len(spoken)-len(surname)+1):
+        if any(not (i+len(surname) <= p or i >= p+len(target)) for p in phrase_positions):
+            continue
+        candidate = " ".join(spoken[i:i+len(surname)])
+        expected = " ".join(surname)
+        similarity = 1 - _distance(candidate, expected) / max(len(candidate), len(expected))
+        if similarity >= 0.70 and (best is None or similarity > best[0]):
+            best = (similarity, i)
+    if not phrase_positions or best is None:
+        return None
+    return name.strip().rstrip(".,") + ", " + phrase.strip().rstrip(".,!?").lower() + "."
+
+
 def classify_for_worker(text, name, phrase):
     label=classify(text)
     if label in ("no","repeat"): return label
     if re.search(r"\b(я\s+)?не\s+(буду|пойду|вышел|вышла|приеду|приду)\b", text.lower()) and not re.search(r"\b(да|но|нет)\b",text.lower()):
         return "no"
-    def words(s): return re.findall(r"[а-яa-z]+",s.lower().replace("ё","е"))
-    spoken=words(text)
-    target=words(phrase)
-    surname=words(name)
-    if surname and target and all(w in spoken for w in surname):
-        for i in range(len(spoken)-len(target)+1):
-            if spoken[i:i+len(target)]==target and not any(w in spoken for w in ("нет","не")):
-                return "yes"
+    if canonical_confirmation(text, name, phrase) is not None:
+        return "yes"
     return "unclear"
