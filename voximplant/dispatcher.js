@@ -131,6 +131,30 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
     try { call?.hangup(); } catch (_) {}
     return completion;
   }
+  function startDialogueAudio() {
+    VoxEngine.sendMediaBetween(call, client);
+  }
+  function playAnnouncement(text) {
+    try {
+      const player = VoxEngine.createTTSPlayer(text, {voice: VoiceList.Default.ru_RU_Female});
+      player.addEventListener(PlayerEvents.PlaybackFinished, event => {
+        if (event?.error) {
+          Logger.write("Announcement playback error");
+          startDialogueAudio();
+          client.responseCreate({instructions: "Начни с приветствия и прочитай полностью: " + JSON.stringify(text)});
+          return;
+        }
+        emit("assistant", {text}).catch(error => Logger.write("Announcement event failed: " + error));
+        startDialogueAudio();
+      });
+      player.addEventListener(PlayerEvents.Error, () => Logger.write("Announcement player error"));
+      player.sendMediaTo(call);
+    } catch (error) {
+      Logger.write("Announcement setup failed: " + error);
+      startDialogueAudio();
+      client.responseCreate({instructions: "Начни с приветствия и прочитай полностью: " + JSON.stringify(text)});
+    }
+  }
   async function checkControl() {
     if (ended) return;
     try {
@@ -201,10 +225,7 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
           voiceStarted = true;
           const announcement = "Здравствуйте. Я ИИ-помощник диспетчера. " + snapshot.message +
             ". Для подтверждения назовите вашу фамилию и скажите: " + snapshot.phrase + ".";
-          VoxEngine.sendMediaBetween(call, client);
-          client.responseCreate({instructions: "Это твоя первая реплика. Начни строго со слова «Здравствуйте». " +
-            "Произнеси вслух весь следующий текст по порядку, без названий полей и без пересказа. " +
-            JSON.stringify(announcement)});
+          playAnnouncement(announcement);
         });
         client.addEventListener(OpenAI.RealtimeAPIEvents.InputAudioBufferSpeechStarted, () => {
           speechPending = true;
