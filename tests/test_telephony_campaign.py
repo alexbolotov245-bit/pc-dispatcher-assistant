@@ -58,11 +58,14 @@ def test_unconnected_and_stop(monkeypatch):
     job = phone.claim(state)
     campaign.stop(state, cid)
     camp = state["campaigns"][0]
-    assert camp["stop_after_current"] and camp["status"] == "running"
+    assert camp["stop_after_current"] and camp["status"] == "stopped"
     assert camp["calls"][1]["result"] == "stopped"
-    phone.event(state, {"event_id": "end", "correlation_id": job["correlation_id"], "type": "ended", "reason": "connection_failed"})
-    assert camp["status"] == "stopped"
-    assert camp["calls"][0]["result"] == "not_connected"
+    assert camp["calls"][0]["result"] == "stopped"
+    assert phone.claim(state) is None
+    with pytest.raises(ValueError, match="неактивен"):
+        phone.bootstrap(state, job["correlation_id"])
+    with pytest.raises(ValueError, match="завершён"):
+        phone.event(state, {"event_id": "end", "correlation_id": job["correlation_id"], "type": "ended"})
 
 
 def test_provider_failure_reason_is_preserved(monkeypatch):
@@ -163,6 +166,29 @@ def test_gateway_rejects_unsigned(monkeypatch):
     monkeypatch.setenv("GATEWAY_SECRET", "x" * 32)
     with TestClient(gateway) as client:
         assert client.post("/api/v1/events", json={}).status_code == 401
+
+
+def test_embedded_control_checks_signature_and_stop(monkeypatch):
+    from contextlib import nullcontext
+    from app import app
+    from services import hosted_gateway
+    state = setup(monkeypatch)
+    review = phone.prepare(state, "Вопрос", [state["workers"][0]["id"]], "Да, я буду")
+    campaign_id = phone.confirm(state, review, "control-test")
+    correlation = phone.claim(state)["correlation_id"]
+    secret = "x" * 32
+    monkeypatch.setenv("DISPATCHER_EMBEDDED", "1")
+    monkeypatch.setenv("GATEWAY_SECRET", secret)
+    monkeypatch.setattr(hosted_gateway, "transaction", lambda: nullcontext(state))
+    raw = json.dumps({"correlation_id": correlation}).encode()
+    stamp = str(int(time.time()))
+    sig = hmac.new(secret.encode(), stamp.encode() + b"." + raw, hashlib.sha256).hexdigest()
+    headers = {"X-Event-Time": stamp, "X-Event-Signature": sig}
+    with TestClient(app) as client:
+        assert client.post("/api/v1/control", content=raw).status_code == 401
+        assert client.post("/api/v1/control", content=raw, headers=headers).json() == {"active": True}
+        campaign.stop(state, campaign_id)
+        assert client.post("/api/v1/control", content=raw, headers=headers).json() == {"active": False}
 
 
 def test_gateway_forwards_valid_signature(monkeypatch):

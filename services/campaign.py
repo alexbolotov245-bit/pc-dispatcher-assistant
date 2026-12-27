@@ -128,12 +128,9 @@ def stop(s, cid):
     if c["status"]=="running":
         c["status"]="stopped"
         if c.get("mode")=="phone":
-            current=c["calls"][c["current_index"]]
-            if current.get("dispatch")!="pending":
-                c["status"]="running"
-                c["stop_after_current"]=True
+            c["stop_after_current"]=True
             for call in c["calls"]:
-                if call.get("dispatch")=="pending":
+                if not call.get("result"):
                     call.update(stage="Остановлено",result="stopped",reason="operator_stopped",color="gray")
             return
         if c.get("mode")=="voice":

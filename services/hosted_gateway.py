@@ -46,3 +46,20 @@ async def event(req: Request):
         return {"accepted": accepted, "finished": finished}
     except (ValueError, KeyError, TypeError):
         raise HTTPException(409, "Event rejected")
+
+
+@router.post("/api/v1/control")
+async def control(req: Request):
+    enabled()
+    raw = await verified_body(req)
+    try:
+        correlation_id = json.loads(raw)["correlation_id"]
+        with transaction() as state:
+            campaign.init(state)
+            found = telephony_campaign.locate(state, correlation_id)
+            active = bool(found and found[0]["status"] == "running"
+                          and not found[0].get("stop_after_current")
+                          and found[1].get("correlation_id") == correlation_id)
+        return {"active": active}
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(400, "Invalid control request")

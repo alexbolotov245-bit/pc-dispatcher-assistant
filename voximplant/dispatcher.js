@@ -8,12 +8,12 @@ require(Modules.ApplicationStorage);
 let correlationId, gateway, signingKey, callerId, modelKey;
 let pendingEvents = Promise.resolve();
 
-async function post(path, value) {
+async function post(path, value, timeout = 10) {
   const body = JSON.stringify(value);
   const timestamp = String(Math.floor(Date.now() / 1000));
   const signature = Crypto.hmac_sha256(signingKey, timestamp + "." + body);
   const response = await Net.httpRequestAsync(gateway + path, {
-    method: "POST", postData: body, timeout: 10,
+    method: "POST", postData: body, timeout,
     headers: {"Content-Type": "application/json", "X-Event-Time": timestamp, "X-Event-Signature": signature}
   });
   if (response.code < 200 || response.code >= 300) throw Error("Gateway HTTP " + response.code);
@@ -62,15 +62,35 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
     await diagnose(correlationId);
     return;
   }
-  let call, client, connected = false, ended = false, timer, closingTimer, finished = false;
+  let call, client, connected = false, ended = false, timer, closingTimer, controlTimer, failures = 0, finished = false;
   async function finish(reason) {
     if (ended) return;
     ended = true;
     if (timer) clearTimeout(timer);
     if (closingTimer) clearTimeout(closingTimer);
+    if (controlTimer) clearTimeout(controlTimer);
     try { await emit("ended", {reason}); } catch (error) { Logger.write("Final event delivery failed: " + error); }
     try { client?.close(); } catch (_) {}
     VoxEngine.terminate();
+  }
+  async function checkControl() {
+    if (ended) return;
+    try {
+      const control = await post("/api/v1/control", {correlation_id: correlationId}, 4);
+      failures = 0;
+      if (!control.active) {
+        try { call?.hangup(); } catch (_) {}
+        await finish("operator_stopped");
+        return;
+      }
+    } catch (_) {
+      if (++failures >= 2) {
+        try { call?.hangup(); } catch (_) {}
+        await finish("control_unavailable");
+        return;
+      }
+    }
+    if (!ended) controlTimer = setTimeout(checkControl, 2000);
   }
   try {
     if (!/^[a-f0-9-]{36}$/.test(correlationId)) throw Error("Bad correlation ID");
@@ -78,6 +98,7 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
     if (!/^\+[1-9]\d{9,14}$/.test(snapshot.phone)) throw Error("Bad destination");
     if (callerId !== "default" && !/^\+[1-9]\d{9,14}$/.test(callerId)) throw Error("Bad caller ID");
     call = VoxEngine.callPSTN(snapshot.phone, callerId);
+    controlTimer = setTimeout(checkControl, 2000);
     call.addEventListener(CallEvents.Failed, event => {
       const code = Number(event?.code);
       const reason = Number.isInteger(code) && code >= 100 && code <= 699
