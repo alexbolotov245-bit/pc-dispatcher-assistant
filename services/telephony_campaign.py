@@ -130,6 +130,10 @@ def event(s, body):
         if label in ("yes", "no") and not call.get("result"):
             call["color"], call["result"] = outcome(label)
             call["reason"] = c.REASONS[label]
+        elif not call.get("result"):
+            attempts = sum(1 for e in call["events"] if e.get("speaker") == "Работник" and e.get("text"))
+            if attempts >= 3:
+                call.update(color="yellow", result="unconfirmed", reason="confirmation_attempts_exhausted")
     else:
         if not call.get("result"):
             if call.get("connected"):

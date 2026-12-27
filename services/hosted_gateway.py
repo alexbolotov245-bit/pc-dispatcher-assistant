@@ -39,8 +39,10 @@ async def event(req: Request):
         with transaction() as state:
             campaign.init(state)
             accepted = telephony_campaign.event(state, body)
+            found = telephony_campaign.locate(state, body.get("correlation_id"))
+            finished = bool(found and found[1].get("result"))
         if body.get("type") == "ended" and accepted:
             dispatch_once()
-        return {"accepted": accepted}
+        return {"accepted": accepted, "finished": finished}
     except (ValueError, KeyError, TypeError):
         raise HTTPException(409, "Event rejected")

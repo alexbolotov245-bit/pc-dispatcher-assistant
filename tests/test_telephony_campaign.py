@@ -77,6 +77,22 @@ def test_provider_failure_reason_is_preserved(monkeypatch):
     assert call["reason"] == "provider_failed_403"
 
 
+def test_three_unclear_answers_end_confirmation_attempts(monkeypatch):
+    state = setup(monkeypatch)
+    review = phone.prepare(state, "Вопрос", [state["workers"][0]["id"]], "Да, я буду")
+    phone.confirm(state, review, "attempt-limit")
+    job = phone.claim(state)
+    cid = job["correlation_id"]
+    phone.event(state, {"event_id": "connected", "correlation_id": cid, "type": "connected"})
+    for i in range(3):
+        phone.event(state, {"event_id": str(i), "correlation_id": cid, "type": "worker", "text": "Что случилось?"})
+    call = state["campaigns"][0]["calls"][0]
+    assert call["result"] == "unconfirmed"
+    assert call["reason"] == "confirmation_attempts_exhausted"
+    phone.event(state, {"event_id": "ended", "correlation_id": cid, "type": "ended"})
+    assert state["campaigns"][0]["status"] == "completed"
+
+
 def test_gateway_rejects_unsigned(monkeypatch):
     monkeypatch.setenv("GATEWAY_SECRET", "x" * 32)
     with TestClient(gateway) as client:

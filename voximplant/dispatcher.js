@@ -32,11 +32,12 @@ function emit(type, extra = {}) {
 function payload(event) { return event?.data || event || {}; }
 
 VoxEngine.addEventListener(AppEvents.Started, async () => {
-  let call, client, connected = false, ended = false, timer;
+  let call, client, connected = false, ended = false, timer, closingTimer, finished = false;
   async function finish(reason) {
     if (ended) return;
     ended = true;
     if (timer) clearTimeout(timer);
+    if (closingTimer) clearTimeout(closingTimer);
     try { await emit("ended", {reason}); } catch (error) { Logger.write("Final event delivery failed: " + error); }
     try { client?.close(); } catch (_) {}
     VoxEngine.terminate();
@@ -84,11 +85,19 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
         client.addEventListener(OpenAI.RealtimeAPIEvents.InputAudioBufferSpeechStarted, () => client.clearMediaBuffer());
         client.addEventListener(OpenAI.RealtimeAPIEvents.ConversationItemInputAudioTranscriptionCompleted, event => {
           const data = payload(event), text = data.transcript || data.text;
-          if (text) emit("worker", {text}).catch(error => Logger.write("Worker event failed: " + error));
+          if (text) emit("worker", {text}).then(result => {
+            if (result.finished && !finished) {
+              finished = true;
+              // Allow the assistant to finish its short closing sentence.
+              closingTimer = setTimeout(() => { call.hangup(); finish("dialogue_complete"); }, 8000);
+            }
+          }).catch(error => Logger.write("Worker event failed: " + error));
         });
         client.addEventListener(OpenAI.RealtimeAPIEvents.ResponseOutputAudioTranscriptDone, event => {
           const data = payload(event), text = data.transcript || data.text;
-          if (text) emit("assistant", {text}).catch(error => Logger.write("Assistant event failed: " + error));
+          if (text) emit("assistant", {text}).then(() => {
+            if (finished) { call.hangup(); finish("dialogue_complete"); }
+          }).catch(error => Logger.write("Assistant event failed: " + error));
         });
       } catch (error) { Logger.write("Voice setup failed: " + error); call.hangup(); finish("model_error"); }
     });
