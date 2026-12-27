@@ -12,6 +12,9 @@ from services.tracing import correlation_id
 def orchestration_request(operation, body=None, key=None):
     if operation == "action" and not key:
         key = str(uuid.uuid4())
+    if os.getenv("DISPATCHER_EMBEDDED") == "1":
+        from services.orchestrator_api import read_state, execute_action
+        return read_state() if operation == "state" else execute_action(Action(**body), key)
     url = os.getenv("ORCHESTRATOR_URL", "").rstrip("/")
     if not url:
         if os.getenv("VERCEL"):

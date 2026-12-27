@@ -1,9 +1,43 @@
 """Single owner of persistent state. Transactions serialize updates."""
 import json, os, sqlite3
 from contextlib import contextmanager
+from urllib.request import Request, urlopen
+
+
+class StorageConflict(RuntimeError):
+    pass
+
+
+def storage_rpc(name, payload):
+    base = os.environ["SUPABASE_URL"].rstrip("/")
+    key = os.environ["SUPABASE_ANON_KEY"]
+    req = Request(base + "/rest/v1/rpc/" + name,
+                  data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                  headers={"apikey": key, "Authorization": "Bearer " + key,
+                           "Content-Type": "application/json"}, method="POST")
+    with urlopen(req, timeout=12) as response:
+        return json.load(response)
+
+
+@contextmanager
+def remote_transaction():
+    secret = os.environ["DISPATCHER_STORAGE_SECRET"]
+    snapshot = storage_rpc("dispatcher_read_v1", {"p_secret": secret})
+    state = snapshot["data"]
+    original = json.dumps(state, sort_keys=True, ensure_ascii=False)
+    yield state
+    if json.dumps(state, sort_keys=True, ensure_ascii=False) != original:
+        if not storage_rpc("dispatcher_write_v1", {
+            "p_secret": secret, "p_version": snapshot["version"], "p_data": state
+        }):
+            raise StorageConflict("Данные изменились. Повторите действие.")
 
 @contextmanager
 def transaction():
+    if os.getenv("DISPATCHER_STORAGE_SECRET"):
+        with remote_transaction() as state:
+            yield state
+        return
     url = os.getenv("DATABASE_URL")
     if url:
         import psycopg

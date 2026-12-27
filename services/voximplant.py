@@ -1,5 +1,6 @@
 """Management API adapter. No calls are made by importing this module."""
-import os, re, json, time, hmac, hashlib
+import os, re, json, time, hmac, hashlib, tempfile
+from contextlib import contextmanager
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 
@@ -13,13 +14,11 @@ class Voximplant:
         if not re.fullmatch(r"\+[1-9]\d{9,14}",phone):
             raise ValueError("Invalid phone")
         credentials=os.getenv("VOX_CREDENTIALS_FILE")
+        if os.getenv("VOX_CREDENTIALS_JSON"):
+            with vox_credentials_file() as path:
+                return self._start_sdk(path, correlation_id)
         if credentials:
-            from voximplant.apiclient import VoximplantAPI
-            api=VoximplantAPI(credentials_file_path=credentials)
-            result=api.start_scenarios(rule_id=int(os.environ["VOX_RULE_ID"]), script_custom_data=correlation_id)
-            if not result.get("result"):
-                raise RuntimeError("Voximplant rejected request")
-            return result["result"]
+            return self._start_sdk(credentials, correlation_id)
         key=os.environ["VOX_API_KEY"]
         account=os.environ["VOX_ACCOUNT_ID"]
         rule=os.environ["VOX_RULE_ID"]
@@ -32,6 +31,27 @@ class Voximplant:
         if data.get("error") or not data.get("result"):
             raise RuntimeError("Voximplant rejected request")
         return data["result"]
+
+    def _start_sdk(self, path, correlation_id):
+        from voximplant.apiclient import VoximplantAPI
+        options = {"endpoint": os.environ["VOX_API_HOST"]} if os.getenv("VOX_API_HOST") else {}
+        api = VoximplantAPI(credentials_file_path=path, **options)
+        result = api.start_scenarios(rule_id=int(os.environ["VOX_RULE_ID"]), script_custom_data=correlation_id)
+        if not result.get("result"):
+            raise RuntimeError("Voximplant rejected request")
+        return result["result"]
+
+
+@contextmanager
+def vox_credentials_file():
+    # The SDK accepts a file path. Keep the secret in the temporary directory only.
+    value = os.environ["VOX_CREDENTIALS_JSON"]
+    json.loads(value)
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, "credentials.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(value)
+        yield path
 
 def verify_gateway_event(raw, timestamp, signature, secret, now=None):
     """Our gateway HMAC contract, not Voximplant native callback authentication."""

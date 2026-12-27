@@ -9,6 +9,13 @@ from services.tracing import install_trace
 from services.voice_lab import lab_enabled, lab_config, create_session
 
 app = FastAPI(title="Помощник диспетчера ПЧ", version="1.0.0")
+from services.hosted_gateway import router as hosted_gateway
+app.include_router(hosted_gateway)
+from services.store import StorageConflict
+
+@app.exception_handler(StorageConflict)
+async def storage_conflict(req, exc):
+    return JSONResponse({"detail": str(exc)}, status_code=409)
 install_trace(app)
 ROOT = Path(__file__).parent
 PASSWORD = os.getenv("OPERATOR_PASSWORD", "")
@@ -134,11 +141,18 @@ def health():
 
 @app.get("/readyz")
 def ready():
-    if PROD and (not os.getenv("ORCHESTRATOR_URL") or not PASSWORD or len(SECRET)<32):
+    embedded = os.getenv("DISPATCHER_EMBEDDED") == "1"
+    if PROD and (not (os.getenv("ORCHESTRATOR_URL") or embedded) or not PASSWORD or len(SECRET)<32):
         raise HTTPException(503,"Configuration required")
     try:
         url = os.getenv("ORCHESTRATOR_URL", "").rstrip("/")
-        if url:
+        if embedded:
+            from services.store import transaction
+            if not all(os.getenv(k) for k in ("SUPABASE_URL", "SUPABASE_ANON_KEY", "DISPATCHER_STORAGE_SECRET")):
+                raise RuntimeError("Storage not configured")
+            with transaction():
+                pass
+        elif url:
             import urllib.request
             with urllib.request.urlopen(url + "/readyz", timeout=5):
                 pass
@@ -183,15 +197,19 @@ def action(req: Request, body: Action):
     guard(req)
     if body.op == "phone_confirm" and (not PASSWORD or len(SECRET) < 32):
         raise HTTPException(503, "Для реальных звонков настройте вход оператора")
-    return orchestration_request("action", body.model_dump(exclude_none=True), req.headers.get("Idempotency-Key"))
+    result = orchestration_request("action", body.model_dump(exclude_none=True), req.headers.get("Idempotency-Key"))
+    if body.op == "phone_confirm" and os.getenv("DISPATCHER_EMBEDDED") == "1":
+        from services.hosted_dispatch import dispatch_once
+        dispatch_once()
+    return result
 
 
 # Hosted preview uses an isolated browser simulation until production is configured.
 @app.get("/api/v1/config")
 def config():
-    return {"browserDemo": PROD and not bool(os.getenv("ORCHESTRATOR_URL")), "localSpeech": not PROD and bool(os.getenv("SPEECH_URL")),
+    return {"browserDemo": PROD and not bool(os.getenv("ORCHESTRATOR_URL") or os.getenv("DISPATCHER_EMBEDDED")=="1"), "localSpeech": not PROD and bool(os.getenv("SPEECH_URL")),
             "voiceLab": lab_enabled(), "realtimeVoice": lab_enabled() and bool(os.getenv("OPENAI_API_KEY")),
-            "telephonyEnabled": os.getenv("ENABLE_REAL_CALLS")=="1" and bool(os.getenv("ORCHESTRATOR_URL"))}
+            "telephonyEnabled": os.getenv("ENABLE_REAL_CALLS")=="1" and bool(os.getenv("ORCHESTRATOR_URL") or os.getenv("DISPATCHER_EMBEDDED")=="1")}
 
 
 @app.get("/demo.js")

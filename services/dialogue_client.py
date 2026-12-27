@@ -13,6 +13,9 @@ class DialogueUnavailable(RuntimeError):
 
 
 def _call(operation, payload):
+    if os.getenv("DISPATCHER_EMBEDDED") == "1":
+        from services import dialogue
+        return getattr(dialogue, operation)(**payload)
     url = os.getenv("DIALOGUE_URL", "").rstrip("/")
     if not url:
         if os.getenv("ORCHESTRATOR_TOKEN"):

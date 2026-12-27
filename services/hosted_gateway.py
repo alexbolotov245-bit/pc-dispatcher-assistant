@@ -1,0 +1,46 @@
+"""Signed VoxEngine ingress for the embedded deployment."""
+import json
+import os
+from fastapi import APIRouter, HTTPException, Request
+from services.gateway_events import verified_body
+from services.store import transaction
+from services import campaign, telephony_campaign
+from services.hosted_dispatch import dispatch_once
+
+router = APIRouter()
+
+
+def enabled():
+    if os.getenv("DISPATCHER_EMBEDDED") != "1":
+        raise HTTPException(503, "Embedded gateway unavailable")
+
+
+@router.post("/api/v1/bootstrap")
+async def bootstrap(req: Request):
+    enabled()
+    raw = await verified_body(req)
+    try:
+        correlation_id = json.loads(raw)["correlation_id"]
+        if not isinstance(correlation_id, str) or len(correlation_id) > 80:
+            raise ValueError()
+        with transaction() as state:
+            campaign.init(state)
+            return telephony_campaign.bootstrap(state, correlation_id)
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(404, "Call not found")
+
+
+@router.post("/api/v1/events")
+async def event(req: Request):
+    enabled()
+    raw = await verified_body(req)
+    try:
+        body = json.loads(raw)
+        with transaction() as state:
+            campaign.init(state)
+            accepted = telephony_campaign.event(state, body)
+        if body.get("type") == "ended" and accepted:
+            dispatch_once()
+        return {"accepted": accepted}
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(409, "Event rejected")

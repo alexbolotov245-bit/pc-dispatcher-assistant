@@ -131,7 +131,7 @@ def execute_action(body: Action, key=None):
             elif op=="phone_confirm":
                 if (os.getenv("ENABLE_REAL_CALLS")!="1"
                     or not os.getenv("VOX_RULE_ID")
-                    or not (os.getenv("VOX_CREDENTIALS_FILE") or all(os.getenv(k) for k in ("VOX_API_KEY","VOX_ACCOUNT_ID")))
+                    or not (os.getenv("VOX_CREDENTIALS_JSON") or os.getenv("VOX_CREDENTIALS_FILE") or all(os.getenv(k) for k in ("VOX_API_KEY","VOX_ACCOUNT_ID")))
                     or not os.getenv("GATEWAY_PUBLIC_URL", "").startswith("https://")
                     or len(os.getenv("GATEWAY_SECRET", ""))<32):
                     raise ValueError("Телефония не настроена на сервере")
