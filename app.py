@@ -225,6 +225,21 @@ def lesson():
     return FileResponse(ROOT/"public"/"lesson-lite.docx",filename="lesson-lite.docx")
 
 
+@app.get("/lesson-lite.pdf")
+def lesson_pdf():
+    return FileResponse(ROOT/"public"/"lesson-lite.pdf",media_type="application/pdf")
+
+
+@app.get("/dispatcher-report.docx")
+def dispatcher_report_docx():
+    return FileResponse(ROOT/"public"/"dispatcher-report.docx",filename="dispatcher-report.docx")
+
+
+@app.get("/dispatcher-report.pdf")
+def dispatcher_report_pdf():
+    return FileResponse(ROOT/"public"/"dispatcher-report.pdf",media_type="application/pdf")
+
+
 
 @app.get("/voice.js")
 def voice_js():

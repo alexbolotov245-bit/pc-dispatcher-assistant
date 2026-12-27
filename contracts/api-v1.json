@@ -475,6 +475,54 @@
           }
         }
       }
+    },
+    "/lesson-lite.pdf": {
+      "get": {
+        "summary": "Lesson Pdf",
+        "operationId": "lesson_pdf_lesson_lite_pdf_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dispatcher-report.pdf": {
+      "get": {
+        "summary": "Dispatcher Report Pdf",
+        "operationId": "dispatcher_report_pdf_dispatcher_report_pdf_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dispatcher-report.docx": {
+      "get": {
+        "summary": "Dispatcher Report Docx",
+        "operationId": "dispatcher_report_docx_dispatcher_report_docx_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
