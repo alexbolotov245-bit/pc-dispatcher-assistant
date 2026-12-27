@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Помощник диспетчера ПЧ</title><link rel="stylesheet" href="/ui.css"></head>
-<body><header><div class="brand"><div class="logo">ПЧ</div><div><small>ДИСПЕТЧЕРСКАЯ СИСТЕМА</small><h1>Помощник диспетчера</h1></div></div><span class="mode">● Симуляция без телефонных звонков</span></header>
-<main inert><div class="intro"><svg class="introRail" viewBox="0 0 700 220" preserveAspectRatio="none" aria-hidden="true"><path d="M400 220 Q485 95 495 0M600 220 Q535 88 510 0"/><path class="soft" d="M500 220 Q505 115 490 0M670 220 Q570 100 520 0M300 220 Q440 105 495 0M80 220 Q380 85 490 0"/><path class="soft" d="M350 178H625M390 140H590M430 105H560"/></svg><div><div class="eyebrow">ПЧ · МАРШРУТ УВЕДОМЛЕНИЯ</div><h2>Обзвон работников</h2></div><div class="actions"><button id="closeSession" class="primary">Закончить текущий обзвон, создать новый</button><button id="history">История обзвонов</button></div></div>
+<body><header><div class="brand"><div class="logo">ПЧ</div><div><small>ДИСПЕТЧЕРСКАЯ СИСТЕМА</small><h1>Помощник диспетчера</h1></div></div><div class="headerTools"><span class="mode">● Симуляция без телефонных звонков</span><button id="logout" hidden>Выйти</button></div></header>
+<form id="login" hidden><h2>Вход оператора</h2><p>Введите пароль оператора, чтобы открыть список получателей и рабочий обзвон.</p><label for="password">Пароль оператора</label><div class="loginFields"><input id="password" type="password" placeholder="Пароль" autocomplete="current-password" required><button class="primary">Войти</button></div><div id="loginError" role="alert"></div></form>
+<main inert hidden><div class="intro"><svg class="introRail" viewBox="0 0 700 220" preserveAspectRatio="none" aria-hidden="true"><path d="M400 220 Q485 95 495 0M600 220 Q535 88 510 0"/><path class="soft" d="M500 220 Q505 115 490 0M670 220 Q570 100 520 0M300 220 Q440 105 495 0M80 220 Q380 85 490 0"/><path class="soft" d="M350 178H625M390 140H590M430 105H560"/></svg><div><div class="eyebrow">ПЧ · МАРШРУТ УВЕДОМЛЕНИЯ</div><h2>Обзвон работников</h2></div><div class="actions"><button id="closeSession" class="primary">Закончить текущий обзвон, создать новый</button><button id="history">История обзвонов</button></div></div>
 <div id="error" role="alert"></div>
 <section class="messagePanel"><h3>Сообщение диспетчера</h3><p>Текст будет озвучен каждому выбранному работнику</p>
 <textarea id="message" maxlength="4000" placeholder="Введите сообщение для работников"></textarea>
@@ -15,13 +16,13 @@
 <div class="routeStrip" aria-label="Этапы обзвона"><span><i>1</i> Получатели</span><b></b><span><i>2</i> Соединение и диалог</span><b></b><span><i>3</i> Подтверждение</span></div>
 <section id="missedReport" hidden><h3>Не удалось дозвониться</h3><div id="missedList"></div></section>
 <section class="board"><div class="boardHead"><span>01 · Получатели</span><span>02 · Ход обзвона</span><span>03 · Результаты</span></div>
-<div id="boardRows"></div>
-<form id="add" class="addRow"><input id="name" placeholder="Фамилия" required maxlength="80"><input id="phone" placeholder="+7 900 000 00 00" type="tel" required><button>+ Добавить</button></form>
+<p class="boardHelp">Отметьте «Звонить» напротив нужных получателей. Чтобы добавить человека, укажите фамилию и телефон ниже.</p><div id="boardRows"></div>
+<form id="add" class="addRow"><input id="name" placeholder="Фамилия" required maxlength="80"><input id="phone" placeholder="+7 900 000 00 00" type="tel" required><button>+ Добавить</button><span id="addStatus" role="status"></span></form>
 </section>
 <section id="voiceControls" hidden><h3>Текущий голосовой диалог</h3><div id="stage"></div><div id="transcript"></div><audio id="dispatcherAudio" autoplay controls hidden></audio>
 <div class="actions"><button id="interrupt">Перебить и ответить</button><button id="listenAgain">Включить микрофон</button><button id="endVoice">Завершить обзвон</button></div>
 <form id="textReply"><input id="reply" placeholder="Буквальный ответ, если микрофон недоступен"><button>Отправить ответ</button></form></section>
 <section id="historyPanel" hidden><h3>История обзвонов</h3><div id="historyList"></div><button id="clear">Удалить историю</button></section>
-<form id="login" hidden><h3>Вход оператора</h3><input id="password" type="password" placeholder="Пароль" required><button>Войти</button></form>
+
 <footer>ПЧ · Симуляция голосового обзвона · Телефонные звонки не выполняются</footer></main>
 <script src="/demo.js"></script><script src="/ui.js"></script><script src="/voice.js"></script><script src="/realtime-dispatch.js"></script><script src="/local-speech.js"></script></body></html>

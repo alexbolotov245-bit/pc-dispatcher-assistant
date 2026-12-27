@@ -7,7 +7,10 @@ function err(t){$("error").textContent=t}
 async function api(path,body,key){
  if(localDemo)return demoApi(path,body,key);
  let r=await fetch("/api/v1/"+path,{method:body?"POST":"GET",headers:body?{"Content-Type":"application/json",...(key?{"Idempotency-Key":key}:{})}:{},body:body?JSON.stringify(body):undefined});
- if(r.status===401){$("login").hidden=false;throw Error("Войдите в систему")}
+ if(r.status===401){
+  if(path!=="login")showLogin();
+  throw Error(path==="login"?"Неверный пароль":"Войдите в систему");
+ }
  let data=await r.json();if(!r.ok)throw Error(typeof data.detail==="string"?data.detail:"Ошибка запроса");return data;
 }
 async function act(op,extra={}){
@@ -126,8 +129,8 @@ function render(){
    let person=el("div",null,"personCell"),line=el("div",null,"personLine");
    line.append(el("b",w.name),el("span",w.phone,"phoneNumber"));
    let label=el("label",null,"selectCall"),check=el("input");check.type="checkbox";check.setAttribute("aria-label","Звонить: "+w.name);check.checked=selected.has(w.id);check.disabled=!live;
-   let labelText=el("span",check.checked?"Да":"Нет");
-   check.onchange=()=>{check.checked?selected.add(w.id):selected.delete(w.id);labelText.textContent=check.checked?"Да":"Нет"};
+   let labelText=el("span",check.checked?"Звонить · Да":"Звонить · Нет");
+   check.onchange=()=>{check.checked?selected.add(w.id):selected.delete(w.id);labelText.textContent=check.checked?"Звонить · Да":"Звонить · Нет"};
    label.append(check,labelText);line.append(label);person.append(line);
    if(live){let del=el("button","Удалить","deleteWorker");del.onclick=async()=>{if(await act("delete",{id:w.id}))selected.delete(w.id)};person.append(del)}
    else person.append(el("span","Из истории","muted"));
@@ -156,7 +159,15 @@ function render(){
  for(const session of closed)$("historyList").append(sessionCard(session));
  if(!closed.length)$("historyList").append(el("p","Закрытых обзвонов пока нет."));
 }
-$("add").onsubmit=async e=>{e.preventDefault();if(await act("add",{name:$("name").value,phone:$("phone").value})){$("name").value="";$("phone").value=""}};
+$("add").onsubmit=async e=>{
+ e.preventDefault();
+ const button=$("add").querySelector("button");button.disabled=true;$("addStatus").textContent="Добавляем…";
+ try{
+  if(await act("add",{name:$("name").value,phone:$("phone").value})){
+   $("name").value="";$("phone").value="";$("addStatus").textContent="Получатель добавлен."; $("name").focus();
+  }else $("addStatus").textContent=$("error").textContent||"Не удалось добавить получателя.";
+ }finally{button.disabled=false}
+};
 $("start").onclick=()=>startVoice(state.workers.filter(w=>selected.has(w.id)).map(w=>w.id));
 $("repeat").onclick=()=>startVoice([...selected].filter(id=>state.workers.some(w=>w.id===id)));
 $("smartRetry").onclick=async()=>{
@@ -184,8 +195,29 @@ $("closeSession").onclick=async()=>{
  }
 };
 $("clear").onclick=async()=>{if(confirm("Удалить всю историю и аудиофрагменты?")){viewed=null;await act("clear")}};
-$("login").onsubmit=async e=>{e.preventDefault();try{await api("login",{password:$("password").value});$("login").hidden=true;err("");await refresh()}catch(x){err(x.message)}};
-async function refresh(){try{state=await api("state");render();if(typeof syncVoice==="function")syncVoice()}catch(e){err(e.message)}}
+function showLogin(){
+ const main=document.querySelector("main");main.hidden=true;main.inert=true;
+ $("login").hidden=false;$("logout").hidden=true;
+}
+function showWorkspace(){
+ $("login").hidden=true;$("loginError").textContent="";$("password").value="";
+ const main=document.querySelector("main");main.hidden=false;main.inert=false;
+ $("logout").hidden=localDemo;
+}
+$("login").onsubmit=async e=>{
+ e.preventDefault();$("loginError").textContent="";
+ try{await api("login",{password:$("password").value});if(await refresh())showWorkspace()}
+ catch(x){$("loginError").textContent=x.message}
+};
+$("logout").onclick=async()=>{
+ try{await api("logout",{});if(typeof stopMedia==="function")stopMedia();
+ state={workers:[],campaigns:[]};selected.clear();knownWorkers.clear();lastBoard="";
+ showLogin();$("password").focus()}catch(e){err(e.message)}
+};
+async function refresh(){
+ try{state=await api("state");render();if(typeof syncVoice==="function")syncVoice();return true}
+ catch(e){err(e.message);return false}
+}
 async function boot(){
  let cfg=await fetch("/api/v1/config").then(r=>r.json());localDemo=cfg.browserDemo;localSpeech=cfg.localSpeech;realtimeVoice=cfg.realtimeVoice;
  if(cfg.telephonyEnabled){$("phoneOption").hidden=false;$("phoneMode").onchange=()=>{
@@ -199,8 +231,8 @@ async function boot(){
   $("voiceHint").textContent="Голос Cedar. Во время ответа диспетчера микрофон остаётся включённым для перебивания. Когда Cedar выбран, звук микрофона и сообщение передаются OpenAI. Телефонные звонки пока не выполняются.";
  }
  if(localDemo)document.querySelector(".mode").textContent="● Браузерная симуляция";
- await refresh();document.querySelector("main").inert=false
+ if(await refresh())showWorkspace();else if($("login").hidden){document.querySelector("main").hidden=false;document.querySelector("main").inert=false}
 }
-boot().catch(e=>{err(e.message);document.querySelector("main").inert=false});
+boot().catch(e=>{showLogin();$("loginError").textContent="Не удалось загрузить приложение. Обновите страницу."});
 setInterval(()=>{if(state.campaigns.some(c=>c.status==="running"))refresh()},1500);
 

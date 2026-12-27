@@ -83,3 +83,13 @@ button{border-color:#8bb2b3;color:#17555b}button:hover{background:#dceeed}
 .quote,.bubble{background:#e1f2ee}.bubble.worker{background:#e9f6eb}
 #voiceControls{border-top:4px solid #5ccbbb}#stage{color:#086f74}
 @media(max-width:850px){.routeStrip{grid-template-columns:1fr;gap:6px}.routeStrip b{height:14px;width:4px;border-top:0;border-bottom:0;border-left:2px solid #6cd9c9;border-right:2px solid #6cd9c9;margin-left:11px}.routeStrip span{white-space:normal}.introRail{width:85%;opacity:.28}}
+
+.headerTools,.loginFields{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#login{max-width:460px;margin:48px auto;padding:26px;background:white}
+#login label{display:block;margin:18px 0 6px;font-weight:600}
+#loginError{color:#a92a2a;margin-top:8px}
+.boardHelp{font-size:13px;padding:8px 14px;margin:0;background:#f0f8f6}
+.personLine{grid-template-columns:minmax(70px,1fr) minmax(100px,1.3fr) minmax(75px,auto)}
+.selectCall{white-space:nowrap}
+
+#addStatus{align-self:center;font-size:13px;color:#355c61}
