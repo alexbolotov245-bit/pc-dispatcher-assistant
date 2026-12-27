@@ -26,7 +26,15 @@ function emit(type, extra = {}) {
   return pendingEvents;
 }
 
-function payload(event) { return event?.data || event || {}; }
+// Voximplant wraps the provider event in data.payload. Accept the unwrapped
+// form as well for older SDK versions.
+function payload(event) {
+  let data = event?.data ?? event ?? {};
+  if (typeof data === "string") {
+    try { data = JSON.parse(data); } catch (_) { return {}; }
+  }
+  return data?.payload ?? data;
+}
 
 // Explicit no-PSTN diagnostic. Only status codes are stored; no credentials or phone numbers.
 async function diagnose(id) {
@@ -63,12 +71,14 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
     return;
   }
   let call, client, connected = false, ended = false, timer, closingTimer, controlTimer, failures = 0, finished = false;
+  let speechPending = false;
   async function finish(reason) {
     if (ended) return;
     ended = true;
     if (timer) clearTimeout(timer);
     if (closingTimer) clearTimeout(closingTimer);
     if (controlTimer) clearTimeout(controlTimer);
+    if (speechPending && !finished && reason === "disconnected_after_connection") reason = "transcription_unavailable";
     try { await emit("ended", {reason}); } catch (error) { Logger.write("Final event delivery failed: " + error); }
     try { client?.close(); } catch (_) {}
     VoxEngine.terminate();
@@ -133,20 +143,26 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
           VoxEngine.sendMediaBetween(call, client);
           client.responseCreate({instructions: "Представься ИИ-помощником диспетчера, произнеси сообщение и попроси подтверждение."});
         });
-        client.addEventListener(OpenAI.RealtimeAPIEvents.InputAudioBufferSpeechStarted, () => client.clearMediaBuffer());
+        client.addEventListener(OpenAI.RealtimeAPIEvents.InputAudioBufferSpeechStarted, () => {
+          speechPending = true;
+          client.clearMediaBuffer();
+        });
         client.addEventListener(OpenAI.RealtimeAPIEvents.ConversationItemInputAudioTranscriptionCompleted, event => {
           const data = payload(event), text = data.transcript || data.text;
-          if (text) emit("worker", {text}).then(result => {
+          if (typeof text === "string" && text.trim()) {
+            speechPending = false;
+            emit("worker", {text}).then(result => {
             if (result.finished && !finished) {
               finished = true;
               // Allow the assistant to finish its short closing sentence.
               closingTimer = setTimeout(() => { call.hangup(); finish("dialogue_complete"); }, 8000);
             }
-          }).catch(error => Logger.write("Worker event failed: " + error));
+            }).catch(error => { speechPending = true; Logger.write("Worker event failed: " + error); });
+          }
         });
         client.addEventListener(OpenAI.RealtimeAPIEvents.ResponseOutputAudioTranscriptDone, event => {
           const data = payload(event), text = data.transcript || data.text;
-          if (text) emit("assistant", {text}).then(() => {
+          if (typeof text === "string" && text.trim()) emit("assistant", {text}).then(() => {
             if (finished) { call.hangup(); finish("dialogue_complete"); }
           }).catch(error => Logger.write("Assistant event failed: " + error));
         });

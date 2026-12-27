@@ -155,7 +155,7 @@ def event(s, body):
         # Explicit refusals and provider configuration errors are terminal.
         if (not camp.get("stop_after_current")
                 and call.get("result") in ("unconfirmed", "not_connected")
-                and call.get("reason") != "provider_failed_403"
+                and call.get("reason") not in ("provider_failed_403", "transcription_unavailable")
                 and call.get("dial_count", 1) < camp.get("dial_attempts", 1)):
             previous = {k: call[k] for k in (
                 "correlation_id", "events", "result", "reason", "color", "connected", "provider_id"

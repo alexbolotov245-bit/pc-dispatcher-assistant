@@ -12,3 +12,8 @@ def test_vox_scenario_only_requires_supported_module():
 def test_vox_session_startup_without_phone():
     subprocess.run(["node", "tests/test_vox_startup.cjs"], check=True,
                    cwd=Path(__file__).resolve().parents[1], timeout=15)
+
+
+def test_vox_transcript_envelope():
+    subprocess.run(["node", "tests/test_vox_transcripts.cjs"], check=True,
+                   cwd=Path(__file__).resolve().parents[1], timeout=15)
