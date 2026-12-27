@@ -2,13 +2,10 @@
 // Secrets in Voximplant: OPENAI_API_KEY, DISPATCHER_GATEWAY_URL,
 // DISPATCHER_GATEWAY_SECRET, DISPATCHER_CALLER_ID.
 require(Modules.OpenAI);
+require(Modules.ApplicationStorage);
 // Net and Crypto are built-in VoxEngine namespaces, not optional modules.
 
-const correlationId = VoxEngine.customData();
-const gateway = VoxEngine.getSecretValue("DISPATCHER_GATEWAY_URL").replace(/\/$/, "");
-const signingKey = VoxEngine.getSecretValue("DISPATCHER_GATEWAY_SECRET");
-const callerId = VoxEngine.getSecretValue("DISPATCHER_CALLER_ID");
-const modelKey = VoxEngine.getSecretValue("OPENAI_API_KEY");
+let correlationId, gateway, signingKey, callerId, modelKey;
 let pendingEvents = Promise.resolve();
 
 async function post(path, value) {
@@ -31,7 +28,40 @@ function emit(type, extra = {}) {
 
 function payload(event) { return event?.data || event || {}; }
 
+// Explicit no-PSTN diagnostic. Only status codes are stored; no credentials or phone numbers.
+async function diagnose(id) {
+  const report = {stage: "start", hmacHex: false};
+  try {
+    report.hmacHex = Crypto.hmac_sha256("diagnostic-key", "diagnostic-data").toLowerCase() === "985501c5ac3cf7618778f08d04273da9e70f30aa617d0940aa5e77b677ce1596";
+    report.configured = Boolean(gateway && signingKey && modelKey && callerId);
+    if (gateway) {
+      const health = await Net.httpRequestAsync(gateway + "/healthz", {timeout: 10});
+      report.health = health.code;
+      try {
+        await post("/api/v1/bootstrap", {correlation_id: "00000000-0000-0000-0000-000000000000"});
+        report.bootstrap = 200;
+      } catch (error) {
+        report.bootstrap = Number(String(error).match(/Gateway HTTP (-?\d+)/)?.[1] ?? -999);
+      }
+    }
+    report.stage = "complete";
+  } catch (_) { report.stage = "failed"; }
+  try { await ApplicationStorage.put(id, JSON.stringify(report), 300); }
+  catch (_) { Logger.write("Diagnostic storage failed"); }
+  VoxEngine.terminate();
+}
+
 VoxEngine.addEventListener(AppEvents.Started, async () => {
+  // Session data and secrets are read after the session has started.
+  correlationId = VoxEngine.customData();
+  gateway = (VoxEngine.getSecretValue("DISPATCHER_GATEWAY_URL") || "").replace(/\/$/, "");
+  signingKey = VoxEngine.getSecretValue("DISPATCHER_GATEWAY_SECRET");
+  callerId = VoxEngine.getSecretValue("DISPATCHER_CALLER_ID");
+  modelKey = VoxEngine.getSecretValue("OPENAI_API_KEY");
+  if (/^diag:[a-f0-9-]{36}$/.test(correlationId || "")) {
+    await diagnose(correlationId);
+    return;
+  }
   let call, client, connected = false, ended = false, timer, closingTimer, finished = false;
   async function finish(reason) {
     if (ended) return;
