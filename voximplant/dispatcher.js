@@ -178,7 +178,10 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
           failModel(code === "credit_balance_exhausted" ? "model_quota_exhausted" : "model_error");
         });
         const instructions = "Ты ИИ-помощник диспетчера. Говори по-русски коротко и вежливо. " +
-          "Сообщение: " + snapshot.message + " Работник: " + snapshot.name + ". " +
+          "Начни разговор словами «Здравствуйте. Я ИИ-помощник диспетчера». " +
+          "Не произноси названия полей, например «сообщение» или «работник». " +
+          "Текст уведомления для ответа на вопросы: " + snapshot.message + ". " +
+          "Ожидаемая фамилия для подтверждения: " + snapshot.name + ". " +
           "Для подтверждения попроси назвать фамилию и сказать: " + snapshot.phrase + ". " +
           "Получай только ясное подтверждение или отказ. На вопрос ответь одним кратким предложением по известным фактам, " +
           "если подробностей нет — направь к руководителю. Не выдумывай факты. " +
@@ -199,8 +202,9 @@ VoxEngine.addEventListener(AppEvents.Started, async () => {
           const announcement = "Здравствуйте. Я ИИ-помощник диспетчера. " + snapshot.message +
             ". Для подтверждения назовите вашу фамилию и скажите: " + snapshot.phrase + ".";
           VoxEngine.sendMediaBetween(call, client);
-          client.responseCreate({instructions: "Сейчас сразу произнеси вслух без сокращений это сообщение: " +
-            JSON.stringify(announcement) + ". Не заменяй его пересказом."});
+          client.responseCreate({instructions: "Это твоя первая реплика. Начни строго со слова «Здравствуйте». " +
+            "Произнеси вслух весь следующий текст по порядку, без названий полей и без пересказа. " +
+            JSON.stringify(announcement)});
         });
         client.addEventListener(OpenAI.RealtimeAPIEvents.InputAudioBufferSpeechStarted, () => {
           speechPending = true;

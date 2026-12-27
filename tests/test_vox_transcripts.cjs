@@ -44,6 +44,8 @@ async function run() {
   assert.equal(hangups, 0);
   assert.equal(responses.length, 1);
   assert.match(responses[0].instructions, /Инструктаж/);
+  assert.match(responses[0].instructions, /Здравствуйте/);
+  assert.doesNotMatch(responses[0].instructions, /Сообщение:|Работник:/);
   handlers.InputAudioBufferSpeechStarted();
   handlers.ConversationItemInputAudioTranscriptionCompleted({
     data: {customEvent: "conversation.item.input_audio_transcription.completed",
